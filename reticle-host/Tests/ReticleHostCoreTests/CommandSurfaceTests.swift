@@ -27,9 +27,9 @@ struct CommandSurfaceTests {
         // Pre-`app` aliases for `app inject` / `app launch`, kept working for
         // scripts written against them and deliberately not advertised again.
         "inject", "launch",
-        // `help` and its flag spellings: the command that PRINTS the usage line does
-        // not need to appear in it. Same for `version`'s flag forms.
-        "help", "--help", "-h", "--version", "-v",
+        // `help`: the command that PRINTS the usage line does not need to appear in
+        // it. Same for `version`'s flag forms.
+        "help", "--version", "-v",
     ]
 
     private func source(_ name: String) throws -> String {
@@ -133,5 +133,52 @@ struct CommandSurfaceTests {
         for gesture in CliFlags.tableForSuggestions["act"] ?? [] {
             #expect(ReticleCLI.help.contains(gesture), "help never mentions `act \(gesture)`")
         }
+    }
+
+    /// `--help` / `-h` on any command prints help and runs nothing: `update --help`
+    /// used to run an update and `serve --help` to start the daemon. The gate sits in
+    /// `run` ahead of every dispatch, so passing it here is what keeps each command
+    /// below from executing. (Driving `run` itself for every command would make a
+    /// regression actually update, serve or write skill stubs.)
+    @Test func helpFlagIsCaughtForEveryCommand() throws {
+        let commands = try dispatchedCommands().union(usageCommands())
+            .subtracting(["help", "--version", "-v"])
+        for command in commands.sorted() {
+            for flag in ["--help", "-h"] {
+                for argv in [[command, flag], [command, "sub", flag],
+                             [command, flag, "sub"], [command, "--package", "p", flag]] {
+                    #expect(ReticleCLI.asksForHelp(argv), "\(argv) would run instead of printing help")
+                }
+            }
+        }
+        #expect(ReticleCLI.asksForHelp(["--help"]))
+    }
+
+    @Test func helpFlagIgnoresOptionValuesAndTheTerminator() {
+        #expect(!ReticleCLI.asksForHelp(["act", "type", "--text", "-h"]))
+        #expect(!ReticleCLI.asksForHelp(["act", "type", "--", "--help"]))
+        #expect(!ReticleCLI.asksForHelp(["act", "type", "--text", "x"]))
+        #expect(ReticleCLI.asksForHelp(["act", "type", "--text", "--help"]))
+    }
+
+    @Test func helpForACommandIsItsOwnEntry() {
+        for command in usageCommands().sorted() {
+            let text = ReticleCLI.helpText(for: command)
+            #expect(text != ReticleCLI.help, "no entry of its own in help for '\(command)'")
+            #expect(text.hasPrefix(ReticleCLI.usage))
+        }
+        #expect(ReticleCLI.helpText(for: "act").contains("drive real input"))
+        #expect(!ReticleCLI.helpText(for: "act").contains("out-of-process"))
+        #expect(ReticleCLI.helpText(for: "replay").contains("replay gif|flow"))
+        #expect(ReticleCLI.helpText(for: "nope") == ReticleCLI.help)
+        #expect(ReticleCLI.helpText(for: nil) == ReticleCLI.help)
+    }
+
+    @Test func helpFlagExitsZero() async {
+        // `skill --help` used to be a usage error, `--help` alone too (Args read it
+        // as an option, so no command was found).
+        #expect(await ReticleCLI.run(["skill", "--help"]) == 0)
+        #expect(await ReticleCLI.run(["--help"]) == 0)
+        #expect(await ReticleCLI.run(["-h"]) == 0)
     }
 }
