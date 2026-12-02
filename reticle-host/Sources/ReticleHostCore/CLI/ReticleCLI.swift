@@ -59,6 +59,12 @@ public enum ReticleCLI {
         // kill the whole process — fatal for the long-lived serve daemon.
         signal(SIGPIPE, SIG_IGN)
         let args = Args(argv)
+        // One gate for every command, ahead of all of them: `update --help` used to
+        // run an update and `serve --help` to start the daemon.
+        if asksForHelp(argv) {
+            print(helpText(for: args.positional(0)))
+            return 0
+        }
         guard let command = args.positional(0) else {
             writeError("\(help)\n")
             return 2
@@ -87,7 +93,7 @@ public enum ReticleCLI {
                 writeError("error: \(error)\n")
                 return 1
             }
-        case "help", "--help", "-h":
+        case "help":
             print(help)
             return 0
         case "serve":
@@ -105,6 +111,38 @@ public enum ReticleCLI {
         default:
             return await runHelperBacked(command: command, args: args)
         }
+    }
+
+    /// Whether `--help` or `-h` appears anywhere before a `--`. A token `Args` reads
+    /// as an option's value is not a flag (`act type --text -h` types "-h"), so the
+    /// scan skips values exactly as `Args` pairs them.
+    static func asksForHelp(_ argv: [String]) -> Bool {
+        var i = 0
+        while i < argv.count {
+            let a = argv[i]
+            if a == "--" { return false }
+            if a == "--help" || a == "-h" { return true }
+            i += a.hasPrefix("--") && i + 1 < argv.count && !argv[i + 1].hasPrefix("--") ? 2 : 1
+        }
+        return false
+    }
+
+    /// The usage line plus `command`'s entry in `help`, or all of `help` when the
+    /// command has no entry of its own.
+    static func helpText(for command: String?) -> String {
+        let lines = help.components(separatedBy: "\n")
+        func names(_ line: String) -> [String] {
+            // An entry starts at exactly two spaces: "  app launch|inject   …",
+            // "  rule / replay   …". Continuation lines sit deeper.
+            guard line.hasPrefix("  "), !line.hasPrefix("   ") else { return [] }
+            return line.dropFirst(2).components(separatedBy: " / ")
+                .compactMap { $0.split(separator: " ").first.map(String.init) }
+        }
+        guard let command, let start = lines.firstIndex(where: { names($0).contains(command) }) else {
+            return help
+        }
+        let entry = lines[start...].prefix { $0 == lines[start] || $0.hasPrefix("   ") }
+        return ([usage, ""] + entry).joined(separator: "\n")
     }
 
     private static func runServe(_ args: Args) async -> Int32 {
