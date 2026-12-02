@@ -65,13 +65,15 @@ public enum ReticleCLI {
             print(helpText(for: args.positional(0)))
             return 0
         }
-        guard let command = args.positional(0) else {
+        // `--version` is the one top-level flag that names a command. Args reads it
+        // as an option, so it never reaches `positional(0)` — it used to exit 2.
+        guard let command = argv.first == "--version" ? "version" : args.positional(0) else {
             writeError("\(help)\n")
             return 2
         }
 
         switch command {
-        case "version", "--version", "-v":
+        case "version", "-v":
             print("reticle \(version)")
             if let notice = await ReticleInstall.newerReleaseNotice() {
                 writeError("\(notice)\n")

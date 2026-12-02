@@ -28,8 +28,8 @@ struct CommandSurfaceTests {
         // scripts written against them and deliberately not advertised again.
         "inject", "launch",
         // `help`: the command that PRINTS the usage line does not need to appear in
-        // it. Same for `version`'s flag forms.
-        "help", "--version", "-v",
+        // it. Same for `version`'s `-v`.
+        "help", "-v",
     ]
 
     private func source(_ name: String) throws -> String {
@@ -142,7 +142,7 @@ struct CommandSurfaceTests {
     /// regression actually update, serve or write skill stubs.)
     @Test func helpFlagIsCaughtForEveryCommand() throws {
         let commands = try dispatchedCommands().union(usageCommands())
-            .subtracting(["help", "--version", "-v"])
+            .subtracting(["help", "-v"])
         for command in commands.sorted() {
             for flag in ["--help", "-h"] {
                 for argv in [[command, flag], [command, "sub", flag],
@@ -180,5 +180,13 @@ struct CommandSurfaceTests {
         #expect(await ReticleCLI.run(["skill", "--help"]) == 0)
         #expect(await ReticleCLI.run(["--help"]) == 0)
         #expect(await ReticleCLI.run(["-h"]) == 0)
+    }
+
+    @Test func versionFlagExitsZero() async {
+        // Args reads `--version` as an option, so it found no command and exited 2.
+        // `version` also checks GitHub for a newer release; keep the test offline.
+        setenv("RETICLE_NO_UPDATE_CHECK", "1", 1)
+        #expect(await ReticleCLI.run(["--version"]) == 0)
+        #expect(await ReticleCLI.run(["-v"]) == 0)
     }
 }
