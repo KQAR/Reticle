@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.23.2 - 2026-12-02
+
+A PATCH: `--help` and `--version` do what they say, and the plugin is gone.
+
+- **`--help` / `-h` on any command prints help and runs nothing.** Before, only
+  the top level knew help, and not even `reticle --help` worked (it exited 2).
+  Subcommands ignored the flag: `update --help` ran an update, `serve --help`
+  started the daemon, `skill --help` was a usage error. Now `--help` or `-h`
+  anywhere before `--` prints that command's entry from `reticle help`, or the
+  whole of it when the command has none. A flag value is not read as the flag:
+  `act type --text -h` still types "-h".
+- **`reticle --version` prints the version.** It exited 2, like `--help`.
+- **The Claude Code / Cursor plugin is removed from the repository.** The plugin
+  manifests, its commands and its stub skill are deleted; `bin/reticle` is now only
+  the launcher for building Reticle from source. The binaries are unchanged by
+  this. A plugin already installed keeps running its cached 0.23.1 launcher, which
+  prints how to move: install with `install.sh`, then
+  `/plugin uninstall reticle@reticle` and `/plugin marketplace remove reticle`.
+
 ## 0.23.1 - 2026-11-25
 
 A PATCH whose only change is for people still on the Claude Code / Cursor plugin.
