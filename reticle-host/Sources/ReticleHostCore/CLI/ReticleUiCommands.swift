@@ -128,3 +128,48 @@ extension Args {
         return selector
     }
 }
+
+/// `ui read-list`: drag one list screen by screen and print its lines in document
+/// order, page-labelled, with each page's overlap with the one before removed.
+///
+/// The outcome is a field like `act wait`'s: `complete` (the container reported no
+/// further travel and every page joined cleanly), `partial` (`--max-pages` ran
+/// out; pass the printed `--continuation` to carry on), `unknowable` (the read
+/// stopped without evidence of the end, or a seam may have skipped lines — the
+/// reasons say which). Exit 0 in all three: a list that did not end is an
+/// observation, not a tool failure.
+func cmdUiReadList(_ backend: HostBackend, _ args: Args) async throws -> Int32 {
+    var request = ActRequest(gesture: "read-list", package: try args.require("package"))
+    request.container = args.option("container")
+    request.direction = args.option("direction")
+    if let pages = try args.intOption("max-pages") { request.extraWireParams["maxPages"] = pages }
+    if let token = args.option("continuation") { request.extraWireParams["continuation"] = token }
+    let r = try await backend.act(request).raw
+    if JsonEnvelope.enabled(args) {
+        try JsonEnvelope.success(r)
+        return 0
+    }
+    let outcome = (r["outcome"] as? String) ?? "unknown"
+    let pages = (r["pages"] as? [[String: Any]]) ?? []
+    var head = "read-list \((r["container"] as? String) ?? "?") \((r["direction"] as? String) ?? "?"): "
+        + "\(outcome.uppercased()) — \(intOf(r["itemCount"]) ?? 0) line(s) on \(pages.count) page(s), "
+        + "\(intOf(r["drags"]) ?? 0) drag(s), stop=\((r["stop"] as? String) ?? "?")"
+    if let travel = r["travel"] as? String, !travel.isEmpty { head += " (now \(travel))" }
+    print(head)
+    for reason in (r["reasons"] as? [String]) ?? [] { print("  reason: \(reason)") }
+    for page in pages {
+        var line = "page \(intOf(page["page"]) ?? 0)"
+        if let join = page["join"] as? String {
+            line += join == "overlap" ? "  (overlap \(intOf(page["overlap"]) ?? 0))"
+                : "  (\(join), overlap \(intOf(page["overlap"]) ?? 0))"
+        }
+        if (page["settled"] as? Bool) == false { line += "  [unsettled]" }
+        print(line)
+        for item in (page["items"] as? [[String: Any]]) ?? [] {
+            let text = ((item["text"] as? String) ?? "").replacingOccurrences(of: "\n", with: " ")
+            print("  \(text)" + ((item["testId"] as? String).map { "  #\($0)" } ?? ""))
+        }
+    }
+    if let token = r["continuation"] as? String { print("continuation: \(token)") }
+    return 0
+}

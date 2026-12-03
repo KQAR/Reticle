@@ -23,6 +23,7 @@ extension AndroidBackend {
 
     func act(_ request: ActRequest) async throws -> ActOutcome {
         if request.gesture == "wait" { return ActOutcome(raw: try await wait(request)) }
+        if request.gesture == "read-list" { return ActOutcome(raw: try await readList(request)) }
         let gesture = request.gesture
         // `activate` is iOS-only and exists BECAUSE iOS lacks what Android has: it
         // drives a control in-process, the only input path on a real iOS device.
@@ -198,6 +199,22 @@ extension AndroidBackend {
         let duration = request.duration.flatMap { Int($0) } ?? (gesture == "drag" ? 1000 : 300)
         try transport.call(.input, ["kind": gesture, "from": "\(fx),\(fy)", "to": "\(tx),\(ty)", "durationMs": duration])
         return ["gesture": gesture, "from": "\(fx),\(fy)", "to": "\(tx),\(ty)", "durationMs": duration]
+    }
+
+    /// `ui read-list`: the shared `ReadList` loop over the helper's `snapshot` and
+    /// `input` primitives. No envelope: it reads, and its drags are the read.
+    private func readList(_ request: ActRequest) async throws -> [String: Any] {
+        let snapshots = AndroidSnapshots(transport, package: request.package)
+        return try await ReadList(
+            fetch: { try snapshots.fetch() },
+            drag: { from, to, durationMs, _ in
+                try self.transport.call(.input, [
+                    "kind": "swipe", "from": "\(Int(from.x)),\(Int(from.y))", "to": "\(Int(to.x)),\(Int(to.y))",
+                    "durationMs": durationMs,
+                ])
+            },
+            via: "adb"
+        ).run(request.wireParams)
     }
 
     /// `x,y` in whole pixels, as `adb shell input` takes them.
