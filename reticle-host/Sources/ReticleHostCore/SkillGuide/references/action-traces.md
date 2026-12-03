@@ -60,6 +60,10 @@ How to read it:
   capture already dropped. Both snapshots stay on disk, so raise `--changes` or
   open the trace directory when you need the rest.
 
+The acting command already prints its own step in this vocabulary (the `delta:`
+lines under `trace:`), so `trace log` is for reading a run back afterwards, not for
+checking the action you just sent.
+
 `trace log` reads only. It asserts nothing: to state an expectation use
 `act … --verify` or `act wait --strict`.
 

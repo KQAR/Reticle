@@ -258,7 +258,7 @@ func cmdAct(_ backend: HostBackend, _ args: Args) async throws -> Int32 {
     if let unconfirmed = outcome.activationWarning { print("warning: \(unconfirmed)") }
     if let verify = outcome.verify { printVerify(verify) }
     if let trace = outcome.trace {
-        printTrace(trace)
+        printTrace(trace, delta: !args.flag("no-delta"))
         publishTraceIfDaemonIsRunning(trace)
     }
     return 0
@@ -389,7 +389,7 @@ func cmdActBatch(_ backend: HostBackend, _ args: Args) async throws {
             print("step \(index + 1) \(gesture): \(compactResultLine(result))")
             if let verify = result["verify"] as? [String: Any] { printVerify(verify) }
             if let trace = result["trace"] as? [String: Any] {
-                printTrace(trace)
+                printTrace(trace, delta: !args.flag("no-delta"))
                 publishTraceIfDaemonIsRunning(trace)
             }
         }
@@ -468,10 +468,41 @@ func printVerify(_ v: [String: Any]) {
     }
 }
 
-func printTrace(_ v: [String: Any]) {
+func printTrace(_ v: [String: Any], delta: Bool = true) {
     let path = v["path"] as? String ?? "?"
     let changes = v["changeCount"] ?? "?"
     print("trace: wrote \(path) (\(changes) change(s))")
+    guard delta, let lines = actDeltaLines(v) else { return }
+    lines.forEach { print($0) }
+}
+
+/// The before→after delta every `act` prints under its trace line: the trace's own
+/// ranked diff, rendered by `trace log`'s renderer so the two never word the same
+/// evidence differently — including the empty diff, which is two findings and is
+/// printed as such rather than as a bare "no change". Costs no capture: the
+/// snapshots and the diff were already taken for the trace.
+///
+/// Deliberately no "settled" verdict about the screen (see `act wait` in the
+/// roadmap's dropped list: a stillness signal cannot see a transform animation).
+/// What it states instead is the fact that bounds it — when the after-state was
+/// read — and where the whole after-screen is when the delta was cut.
+func actDeltaLines(_ trace: [String: Any], maxChanges: Int = 8) -> [String]? {
+    guard let path = trace["path"] as? String,
+          let entry = TraceDigest.entry(at: URL(fileURLWithPath: path))
+    else { return nil }
+    var head = "delta: \(entry.realChanges.count) change(s)"
+    if let ms = intOf(trace["afterDelayMs"]) {
+        head += ms > 0
+            ? ", after-state read \(ms)ms after the gesture (a slower transition is not in it yet)"
+            : ", after-state read when --verify's poll returned"
+    }
+    var lines = [head]
+    lines += TraceDigest.changeLines(entry, maxChanges: maxChanges).map { "  " + $0 }
+    if entry.realChanges.count > maxChanges || entry.manifestTruncation != nil {
+        let after = trace["afterSnapshot"] as? String ?? "after.snapshot.json"
+        lines.append("  whole after-screen: reticle ui compact \(URL(fileURLWithPath: path).appendingPathComponent(after).path)")
+    }
+    return lines
 }
 
 private func publishTraceIfDaemonIsRunning(_ trace: [String: Any]) {

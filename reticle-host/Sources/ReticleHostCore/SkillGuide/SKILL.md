@@ -367,6 +367,34 @@ reticle act type  --package <pkg> --test-id checkout.name --text "Ada"
 reticle act type  --package <pkg> --text "你好 / Zażółć"   # non-ASCII OK
 ```
 
+**Every `act` prints what it changed.** Under the `trace:` line comes the
+before→after delta of the action's own trace — no extra capture, the snapshots
+were taken for the trace anyway — in `trace log`'s vocabulary:
+
+```
+trace: wrote …/1785150708052-tap (3 change(s))
+delta: 3 change(s), after-state read 250ms after the gesture (a slower transition is not in it yet)
+  ~ r36 text "Cart: 3 items" → "Paid!" [testId=checkout.status role=text]
+  + r102 [testId=checkout.receipt role=text]
+  - r40 [testId=checkout.payButton role=button]
+```
+
+`+` appeared, `-` disappeared, `~` changed, ranked so the first lines matter most.
+Read it before reaching for another `ui compact`. Three things it does NOT say:
+
+- **That the screen settled.** It is the screen `afterDelayMs` after the gesture
+  (250ms by default, `--trace-delay <ms>` to move it). A transition slower than that
+  is simply not in it yet: `act wait --for …` / `--idle`, then look again.
+- **Everything, when it is long.** Past 8 changes it prints `…N more (…)` and a
+  `whole after-screen: reticle ui compact <after.snapshot.json>` line — run that for
+  the full new screen. `! manifest kept X of Y` means the capture itself dropped some.
+- **That an empty delta is a miss.** `(no observable change …)` is two findings — see
+  the Rules below.
+
+`--no-delta` drops the lines (the trace is still written); with recording off
+(`RETICLE_NO_AUTO_TRACE=1`) there is no trace and so no delta. `--json` output is
+unchanged — read `trace.json` or `trace log --json` there.
+
 `window: UNFOCUSED` in a compact means another window — very likely another
 process's, e.g. a permission prompt — holds input focus. Nothing in the tree is
 tappable in that state, and the prompt itself is NOT in the tree (out of process, by
@@ -904,8 +932,8 @@ each one.
 ## Rules
 
 - Verify with evidence: check the changed node/state after an action — don't
-  claim success from the tap alone. Prefer the cheap paths: `act … --verify` to
-  see the before→after diff in the acting command, `reticle trace log` to read
+  claim success from the tap alone. Prefer the cheap paths: the `delta:` lines
+  every `act` already prints, `act … --verify` to watch one node's fields, `reticle trace log` to read
   back what a whole run did, or `ui node --live` to read one node. Fall back to a
   full re-`ui report` only when you need the whole tree.
 - A dispatched action is not a landed one — but an empty diff is **two** findings
