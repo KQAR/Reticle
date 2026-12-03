@@ -110,6 +110,7 @@ object Helper {
         "ping" -> buildJsonObject { put("pong", true); put("version", RETICLE_VERSION) }
         "decodeSnapshot" -> decodeSnapshot(params)
         "listDevices" -> HelperDeviceCommands.listDevices()
+        "deviceFacts" -> HelperDeviceCommands.deviceFacts(params)
         "status" -> HelperDeviceCommands.status(params)
         "inject" -> HelperDeviceCommands.inject(params)
         "launch" -> HelperDeviceCommands.launch(params)

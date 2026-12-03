@@ -14,6 +14,8 @@ import java.util.Base64
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.add
@@ -35,6 +37,27 @@ internal object HelperDeviceCommands {
                     })
                 }
             })
+        }
+    }
+
+    /**
+     * Raw readings for `doctor`'s per-device checkup: the system properties the host
+     * names, the global `http_proxy`, and the `dumpsys connectivity` network lines
+     * that carry a proxy. Capture only — what they mean is decided in the host.
+     */
+    fun deviceFacts(params: JsonObject): JsonElement {
+        val device = Adb.forSerial(params.str("serial"))
+        device.ensureDeviceReady()
+        val names = params["props"]?.jsonArray?.mapNotNull { it.jsonPrimitive.contentOrNull }.orEmpty()
+        names.firstOrNull { !Regex("""^[A-Za-z0-9._-]+$""").matches(it) }?.let { throw CliError("unsafe property name: $it") }
+        fun sh(cmd: String) = device.shell(cmd).let { if (it.ok) it.stdout.replace("\r", "") else "" }
+        // One round trip: `getprop` prints one line per name, an empty one when unset.
+        val values = if (names.isEmpty()) emptyList()
+            else sh(names.joinToString("; ") { "getprop $it" }).split("\n")
+        return buildJsonObject {
+            put("props", buildJsonObject { names.forEachIndexed { i, n -> put(n, values.getOrNull(i).orEmpty()) } })
+            put("httpProxy", sh("settings get global http_proxy").trim())
+            put("connectivity", sh("dumpsys connectivity | grep -E 'Active default network|NetworkAgentInfo.*HttpProxy'").trim())
         }
     }
 

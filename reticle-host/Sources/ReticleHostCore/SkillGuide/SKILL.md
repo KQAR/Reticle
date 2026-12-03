@@ -66,6 +66,13 @@ The install layout and the source-build path are documented once, in
 - A booted device/emulator in the **`device`** state: `reticle doctor`. It now
   flags `offline`/`unauthorized` devices explicitly — those can't be driven until
   fixed (re-plug USB / accept the on-device debugging prompt).
+  For each online Android device it also prints maker/model/Android/ROM and any
+  vendor finding with that ROM's repair (`--json`: `devices[].checkup`): a proxy
+  left on the device (global `http_proxy`, or a Wi-Fi network's own proxy — ColorOS
+  copies `serve --proxy-device`'s proxy there, where adb cannot clear it), and on
+  MIUI/HyperOS the "USB debugging (Security settings)" switch every `act` input
+  needs. A finding of kind `unchecked` is a requirement adb cannot read, not a
+  failure doctor saw — check that switch before blaming the app for an ignored tap.
 - **One** target device. With several attached (e.g. a phone + a stray emulator),
   every driving command fails fast listing the candidates — scope it with a global
   `--serial <id>` (or export `ANDROID_SERIAL`, which Reticle also honors). `doctor`
