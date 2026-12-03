@@ -4,6 +4,9 @@ import Foundation
 public struct Args {
     private var positionals: [String] = []
     private var options: [String: String] = [:]
+    /// Every value of every `--name`, in order. `options` keeps the last one, which
+    /// is what a non-repeatable flag reads; a repeatable one reads `values`.
+    private var repeated: [String: [String]] = [:]
 
     /// Creates an argument view from the process arguments after the executable name.
     public init(_ argv: [String]) {
@@ -14,6 +17,7 @@ public struct Args {
                 let key = String(a.dropFirst(2))
                 if i + 1 < argv.count, !argv[i + 1].hasPrefix("--") {
                     options[key] = argv[i + 1]
+                    repeated[key, default: []].append(argv[i + 1])
                     i += 2
                 } else {
                     options[key] = "true"
@@ -38,6 +42,12 @@ public struct Args {
     /// Returns the value for a `--name` option, or `"true"` for bare flags.
     public func option(_ name: String) -> String? {
         options[name]
+    }
+
+    /// Every value a repeatable `--name` was given, in order (`act wait --for`).
+    /// A bare flag contributes none.
+    public func values(_ name: String) -> [String] {
+        repeated[name] ?? []
     }
 
     /// Whether a boolean flag is set. A bare `--settle` parses as `"true"`, and an

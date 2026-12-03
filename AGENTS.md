@@ -258,7 +258,10 @@ so a user upgrades the CLI and the skill with one `reticle update`.
     not have been seen — lost window focus, an unbound list row, an unreadable
     DOM, a screen that never settled, an ambiguous label). Collapsing `unknowable`
     into `absent` is how an observer lies: an agent reads `absent` as "the feature
-    is broken". `WaitVerdict.classify` in `ReticleProtocol` decides this for
+    is broken". A repeated `--for` is a set of candidates combined with
+    three-valued logic (any-of to appear, all-of with `--gone`), so one candidate
+    that could not be seen makes a miss `unknowable`, never `absent`.
+    `WaitVerdict.classify` in `ReticleProtocol` decides this for
     both platforms (the host runs every wait), pinned by
     `reticle-protocol/fixtures/wait-classification.cases.json` — add a branch
     there or it ships unpinned.

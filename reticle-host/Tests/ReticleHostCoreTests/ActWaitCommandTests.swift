@@ -116,6 +116,28 @@ struct ActWaitCommandTests {
         #expect(miss == 3, "the node resolved but holds other text: absent")
     }
 
+    @Test func repeatedForWaitsOnAnyCandidate() async throws {
+        // The CLI used to keep only the LAST `--for`, silently dropping the rest.
+        let failed = SnapshotTransport.screen(testId: "payment.failed")
+        let (hit, _) = try await run(
+            ["act", "wait", "--package", "p", "--for", "#order.placed", "--for", "#payment.failed", "--strict"],
+            screen: failed
+        )
+        #expect(hit == 0)
+        let (miss, _) = try await run(
+            ["act", "wait", "--package", "p", "--for", "#payment.failed", "--for", "#order.placed",
+             "--timeout", "50", "--quiet-for", "0", "--strict"],
+            screen: SnapshotTransport.screen()
+        )
+        #expect(miss == 3, "no candidate on a settled screen: absent, same exit code as one --for")
+        let (allGone, _) = try await run(
+            ["act", "wait", "--package", "p", "--for", "#order.placed", "--for", "#payment.failed", "--gone",
+             "--timeout", "50", "--quiet-for", "0", "--strict"],
+            screen: failed
+        )
+        #expect(allGone == 3, "--gone with several candidates needs ALL of them gone")
+    }
+
     @Test func exitIsZeroWithoutStrictWhateverTheOutcome() async throws {
         // A predicate that did not come true is an observation, not a tool failure.
         let (code, _) = try await run(
@@ -203,6 +225,16 @@ struct ActWaitBatchTests {
         ]
         """, screen: SnapshotTransport.screen())
         #expect(transport.methods.last == "input", "a non-strict wait must not gate the batch")
+    }
+
+    @Test func aBatchWaitStepTakesSeveralCandidatesAsAnArray() async throws {
+        let transport = try await batch("""
+        [
+          { "gesture": "wait", "for": ["#order.placed", "#s"], "strict": true },
+          { "gesture": "tap", "point": "10,20", "noToastProbe": true }
+        ]
+        """, screen: SnapshotTransport.screen(testId: "s"))
+        #expect(transport.methods == ["snapshot", "snapshot", "input"])
     }
 
     @Test func aStrictWaitThatResolvesDoesNotStopTheBatch() async throws {

@@ -104,10 +104,10 @@ extension IosHelperClient {
         // The one gesture that dispatches no input: it only observes, so like
         // `hide-keyboard` it needs no HID surface and works on real devices too.
         if gesture == "wait" {
-            let predicate = try WaitRunner.predicate(from: params)
+            let predicates = try WaitRunner.predicates(from: params)
             let runner = WaitRunner(fetch: { try await self.fetchSnapshot(pkg) })
             return await try runner.run(
-                predicate: predicate,
+                predicates: predicates,
                 timeoutMs: (params["timeoutMs"] as? Int) ?? WaitSchedule.defaultTimeoutMs,
                 quietMs: (params["quietMs"] as? Int) ?? WaitSchedule.defaultQuietMs
             )

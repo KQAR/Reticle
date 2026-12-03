@@ -283,7 +283,8 @@ private func cmdActWait(_ backend: HostBackend, _ args: Args) async throws -> In
         // would silently downgrade those to the generic "needs a predicate".
         selector: args.hostSelector(["test-id", "resource-id", "css", "ref", "label", "alias", "point"])
     )
-    request.waitFor = args.option("for")
+    // Repeatable: several `--for` are candidates, and the result names the one hit.
+    request.waitFor = args.values("for")
     request.waitGone = args.flag("gone")
     request.waitIdle = args.flag("idle")
     // `--text` on a wait means "contains this substring", not `type`'s "send this
@@ -317,6 +318,8 @@ private func printWait(_ r: [String: Any], outcome: String) {
     let changes = intOf(r["treeChanges"]) ?? 0
     let verb = outcome == "resolved" ? "in" : "after"
     var head = "wait \(predicate): \(outcome.uppercased()) \(verb) \(elapsed)ms (\(polls) polls, \(changes) tree changes)"
+    // Several `--for`: the candidate that decided it (the hit, or the one still there).
+    if let which = r["which"] as? String { head += " which=\(which)" }
     if let source = r["source"] as? String { head += " source=\(source)" }
     if let ref = r["ref"] as? String { head += " ref=\(ref)" }
     print(head)

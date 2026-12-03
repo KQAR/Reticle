@@ -171,6 +171,56 @@ struct WaitRunnerTests {
         #expect((out["caveats"] as? [String]) == ["resolved-but-not-visible"])
     }
 
+    @Test func severalCandidatesReturnOnTheBranchThatCameTrue() async throws {
+        // Loading, loading, then the FAILURE branch. Waiting on the success branch
+        // alone burns the whole budget and reports only that success is absent;
+        // waiting on both returns as soon as one shows and names it.
+        let screens = [snapshot(testId: nil), snapshot(testId: nil), snapshot(testId: "payment.failed")]
+        let placed = WaitPredicate(kind: .appear, selector: ReticleProtocol.Selector(testId: "order.placed"))
+        let failed = WaitPredicate(kind: .appear, selector: ReticleProtocol.Selector(testId: "payment.failed"))
+
+        let one = await try runner(screens).run(predicate: placed, timeoutMs: 3_000, quietMs: 400)
+        #expect(one["outcome"] as? String == "absent")
+        #expect(one["elapsedMs"] as? Int == 3_000)
+
+        let any = await try runner(screens).run(predicates: [placed, failed], timeoutMs: 3_000, quietMs: 400)
+        #expect(any["outcome"] as? String == "resolved")
+        #expect(any["elapsedMs"] as? Int == 200)
+        #expect(any["which"] as? String == "testId=payment.failed")
+        #expect(any["ref"] as? String == "r1")
+        #expect(any["predicate"] as? String == "any of: appear testId=order.placed | appear testId=payment.failed")
+    }
+
+    @Test func allGoneNamesTheCandidateStillThere() async throws {
+        let out = await try runner([snapshot(testId: "spinner")]).run(
+            predicates: [
+                WaitPredicate(kind: .gone, selector: ReticleProtocol.Selector(testId: "toast")),
+                WaitPredicate(kind: .gone, selector: ReticleProtocol.Selector(testId: "spinner")),
+            ],
+            timeoutMs: 1_000,
+            quietMs: 400
+        )
+        #expect(out["outcome"] as? String == "absent")
+        #expect(out["which"] as? String == "testId=spinner")
+        #expect(out["ref"] as? String == "r1")
+    }
+
+    @Test func severalForTokensBecomeCandidatesOfOneKind() async throws {
+        let any = try WaitRunner.predicates(from: ["for": ["#a", "@b"]])
+        #expect(WaitPredicate.describe(any) == "any of: appear testId=a | appear resourceId=b")
+        let gone = try WaitRunner.predicates(from: ["for": ["#a", "css=#b"], "gone": true])
+        #expect(WaitPredicate.describe(gone) == "all of: gone testId=a | gone css=#b")
+        #expect(try WaitRunner.predicates(from: ["for": ["#a"]]).count == 1)
+        #expect(try WaitRunner.predicates(from: ["for": "#a"]).count == 1)
+        // A single candidate's refusals still apply to the list.
+        #expect(throws: (any Error).self) { try WaitRunner.predicates(from: ["for": ["#a", "#b"], "point": "1,2"]) }
+        #expect(throws: (any Error).self) {
+            try WaitRunner.predicates(from: ["for": ["#a", "#b"], "textContains": "Paid"])
+        }
+        #expect(throws: (any Error).self) { try WaitRunner.predicates(from: ["for": ["#a", "idle"]]) }
+        #expect(throws: (any Error).self) { try WaitRunner.predicates(from: ["for": ["idle", "#a"]]) }
+    }
+
     @Test func predicateParsingMatchesTheVerifyTokenGrammar() async throws {
         #expect(try WaitRunner.predicate(from: ["for": "#cart.total"]).describe() == "appear testId=cart.total")
         #expect(try WaitRunner.predicate(from: ["for": "@status"]).describe() == "appear resourceId=status")
