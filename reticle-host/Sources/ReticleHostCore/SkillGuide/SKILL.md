@@ -70,6 +70,15 @@ The install layout and the source-build path are documented once, in
   every driving command fails fast listing the candidates — scope it with a global
   `--serial <id>` (or export `ANDROID_SERIAL`, which Reticle also honors). `doctor`
   and `reticle devices` always list them all regardless.
+- **The device is leased to one worktree at a time.** Every command that changes
+  the device (`act` except `wait`, `app launch|inject`, `mutate`, `system` input)
+  takes a lease for the worktree it runs in; a command from another worktree fails
+  with `lease held: device <id> is being driven by another worktree`, naming the
+  holder's path, branch and last command. That is another session mid-flow, not a
+  broken device: reads (`ui report`/`compact`/`screenshot`) still work, the lease
+  frees after 5 min idle, and `RETICLE_LEASE_STEAL=1 reticle …` takes it over —
+  only when the holder is done or the user says so, since the holder's next input
+  is then refused in turn.
 - `ANDROID_HOME` set, or adb on PATH.
 - The target app must expose the Reticle in-process server. Three cases:
   - **Linked app** (you control the build): add the `reticle-agent` AAR — a

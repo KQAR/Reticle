@@ -1077,6 +1077,31 @@ Which box in the [first diagram](#the-shape-of-the-system) each module is:
 `ios/` agent is a sibling of `android/`, built by SwiftPM (`harmony/` by hvigor
 when it lands) and invisible to Gradle.)
 
+## Device lease: one worktree drives a device at a time
+
+Several agent sessions (one per worktree) share the same phone or simulator. Each
+`reticle` call is its own short process, so before the lease nothing stopped
+session B's `app launch` from landing between session A's tap and A's next read.
+`DeviceLease` (host, `CLI/DeviceLease.swift`; the design is Pinky's `lease_held`)
+records `~/.reticle/leases/<device>.json` — holder worktree, branch, last command —
+under an flock, read-decide-write, so two sessions racing for a free device cannot
+both win.
+
+- **The holder is a worktree, not a process.** A process-scoped lock would die
+  with each command and never span a tap -> read -> tap. Liveness is idleness: a
+  lease unused for 5 minutes is free, which is how a finished or dead session lets
+  go.
+- **Only device-changing commands are gated** (`act` except `wait`, `app
+  launch|inject`, `mutate`, `system` input and runner start/stop). Reads cannot
+  interrupt the holder, and refusing them would hide the screen someone needs to
+  see to know why the device is busy.
+- The device id is resolved the way the command will resolve it (`--serial`,
+  `ANDROID_SERIAL`, the single ready adb device, the booted simulator, the single
+  attached iPhone); when it cannot be told the command fails on device selection
+  by itself, so it takes no lease.
+- `RETICLE_LEASE_STEAL=1` takes the lease over and says so on stderr; the old
+  holder's next gated command is refused in turn, so a steal is never silent.
+
 ## What stays on disk vs. what goes to the agent
 
 Full snapshots are written to disk (`ui report` → `snapshot.json`), and agents
