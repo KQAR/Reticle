@@ -366,13 +366,86 @@ impl Session {
                 out["subscriptions"] = tree.subscriptions.into();
                 // The tree names a root only by pid; say which app that pid is.
                 let pids: Vec<u64> = out["apps"].as_array().into_iter().flatten().filter_map(|a| a["pid"].as_u64()).collect();
+                let t1 = Instant::now();
                 let owners = bundle_ids(d, &pids).await?;
+                out["ownersMs"] = (t1.elapsed().as_millis() as u64).into();
                 for app in out["apps"].as_array_mut().into_iter().flatten() {
                     if let Some(owner) = app["pid"].as_u64().and_then(|p| owners.get(&p)) {
                         app["bundleId"] = owner.clone().into();
                     }
                 }
                 Ok(out)
+            }
+            // Spike: `watch <dur_ms> [<at_ms> <x> <y>]…` holds ONE remoteAX
+            // subscription for dur_ms, logs every push, taps at the given
+            // offsets, then compares the held tree with a fresh `tree` read.
+            "watch" => {
+                let dur = Duration::from_millis(num(1)?);
+                let mut taps: Vec<(u64, u16, u16)> = vec![];
+                let mut i = 2;
+                while request.len() >= i + 3 {
+                    taps.push((num(i)?, num(i + 1)? as u16, num(i + 2)? as u16));
+                    i += 3;
+                }
+                let mut w = ax::Watch::open(&mut d.adapter, &d.rsd).await?;
+                let start = w.started;
+                let end = start + dur;
+                let ms = |t: Instant| t.duration_since(start).as_millis() as u64;
+                let mut events = vec![];
+                let mut next_tap = 0;
+                let poke = std::env::var("RETICLE_AX_POKE").as_deref() == Ok("1");
+                let (mut poked, mut pid) = (false, 10u32);
+                loop {
+                    let tap_at = taps.get(next_tap).map(|t| start + Duration::from_millis(t.0));
+                    let until = tap_at.map_or(end, |t| t.min(end));
+                    match w.next(until).await? {
+                        Some((kind, nodes)) => {
+                            events.push(json!({"ms": ms(Instant::now()), "push": kind, "nodes": nodes, "screenNodes": w.tree.nodes.len()}));
+                            if poke && kind.contains("Additional") && !poked {
+                                poked = true;
+                                pid += 1;
+                                w.poke(pid).await?;
+                                events.push(json!({"ms": ms(Instant::now()), "poke": pid}));
+                                if std::env::var("RETICLE_AX_WALK").as_deref() == Ok("1") {
+                                    let n = w.walk(1000).await?;
+                                    events.push(json!({"ms": ms(Instant::now()), "walked": n, "of": w.tree.nodes.len()}));
+                                }
+                            }
+                        }
+                        None if tap_at.is_some_and(|t| Instant::now() >= t) && Instant::now() < end => {
+                            let (_, x, y) = taps[next_tap];
+                            next_tap += 1;
+                            if (x, y) != (0, 0) {
+                                self.tap(x, y).await?;
+                            }
+                            events.push(json!({"ms": ms(Instant::now()), "tap": [x, y]}));
+                            if poke {
+                                pid += 1;
+                                w.poke(pid).await?;
+                                events.push(json!({"ms": ms(Instant::now()), "poke": pid}));
+                            }
+                        }
+                        None => break,
+                    }
+                }
+                let held = ax::signature(&w.tree);
+                let tw = Instant::now();
+                let walked = w.walk_fresh(400).await?;
+                let walk_ms = tw.elapsed().as_millis() as u64;
+                let walked_nodes = walked.nodes.len();
+                let walked = ax::signature(&walked);
+                w.close().await;
+                let d = &mut self.d;
+                let t0 = Instant::now();
+                let fresh = ax::read(&mut d.adapter, &d.rsd, Duration::from_millis(8000), Duration::from_millis(1500)).await?;
+                let fresh_ms = t0.elapsed().as_millis() as u64;
+                let fresh = fresh.map(|t| ax::signature(&t)).unwrap_or_default();
+                let only_held: Vec<_> = held.iter().filter(|s| !fresh.contains(s)).cloned().collect();
+                let only_fresh: Vec<_> = fresh.iter().filter(|s| !held.contains(s)).cloned().collect();
+                let only_walk: Vec<_> = walked.iter().filter(|s| !fresh.contains(s)).cloned().collect();
+                let only_fresh_vs_walk: Vec<_> = fresh.iter().filter(|s| !walked.contains(s)).cloned().collect();
+                Ok(json!({"walkMs": walk_ms, "walkNodes": walked_nodes, "walkSig": walked.len(), "onlyWalk": only_walk, "onlyFreshVsWalk": only_fresh_vs_walk, "events": events, "held": held.len(), "fresh": fresh.len(), "freshReadMs": fresh_ms,
+                          "onlyHeld": only_held, "onlyFresh": only_fresh}))
             }
             "tap" => {
                 let (x, y) = (num(1)?, num(2)?);

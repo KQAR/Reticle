@@ -274,6 +274,28 @@ async fn acknowledge(s: &mut Box<dyn ReadWrite>, m: &Message) -> R<()> {
     if word(28) == 0 {
         return Ok(());
     }
+    // Spike: answer the phone's `hostAPIVersion` with Xcode's 7 (Pinky does).
+    if matches!(&m.data, Some(Value::String(s)) if s == "hostAPIVersion") && std::env::var("RETICLE_AX_HOSTAPI").as_deref() == Ok("1") {
+        let AuxValue::Array(data) = AuxValue::archived_value(7u64) else { unreachable!() };
+        let conv = word(20) + 1;
+        let mut b = Vec::with_capacity(48 + data.len());
+        for w in [0x1F3D5B79u32, 32] { b.extend_from_slice(&w.to_le_bytes()); }
+        b.extend_from_slice(&0u16.to_le_bytes());
+        b.extend_from_slice(&1u16.to_le_bytes());
+        b.extend_from_slice(&((16 + data.len()) as u32).to_le_bytes());
+        b.extend_from_slice(&word(16).to_le_bytes());
+        b.extend_from_slice(&conv.to_le_bytes());
+        b.extend_from_slice(&(-m.message_header.channel).to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&[3, 0, 0, 0]);
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&(data.len() as u32).to_le_bytes());
+        b.extend_from_slice(&0u32.to_le_bytes());
+        b.extend_from_slice(&data);
+        s.write_all(&b).await?;
+        eprintln!("answered hostAPIVersion=7");
+        return Ok(());
+    }
     let ack = Message::new(
         MessageHeader::new(0, 1, word(16), word(20) + 1, -m.message_header.channel, false),
         PayloadHeader::default(),
@@ -368,6 +390,342 @@ async fn subscribe(adapter: &mut AdapterHandle, port: u16, tree: &mut Tree, wind
         return Ok(true);
     }
     result.map(|_| false)
+}
+
+
+/// Spike: an archived AXPTranslatorRequest (Pinky's `archiveAXPRequest` layout).
+fn request(kind: u64, target: Option<(u64, u64, bool)>, attrs: &[u64]) -> R<Vec<u8>> {
+    use plist::{Dictionary, Uid};
+    let class = |n: &str| {
+        let mut d = Dictionary::new();
+        d.insert("$classname".into(), n.into());
+        d.insert("$classes".into(), Value::Array(vec![n.into(), "NSObject".into()]));
+        Value::Dictionary(d)
+    };
+    let o = |objs: &mut Vec<Value>, v: Value| {
+        objs.push(v);
+        Value::Uid(Uid::new((objs.len() - 1) as u64))
+    };
+    let mut objs: Vec<Value> = vec!["$null".into(), Value::Boolean(false)];
+    let req_class = o(&mut objs, class("AXPTranslatorRequest"));
+    let mut root = Dictionary::new();
+    for (k, v) in [("requestType", kind), ("attributeType", 0), ("actionType", 0), ("clientType", 2)] {
+        root.insert(k.into(), v.into());
+    }
+    root.insert("translation".into(), Value::Uid(Uid::new(0)));
+    root.insert("parameters".into(), Value::Uid(Uid::new(0)));
+    if !attrs.is_empty() {
+        let arr_class = o(&mut objs, class("NSArray"));
+        let dict_class = o(&mut objs, class("NSDictionary"));
+        let nums: Vec<Value> = attrs.iter().map(|n| o(&mut objs, (*n).into())).collect();
+        let mut arr = Dictionary::new();
+        arr.insert("$class".into(), arr_class);
+        arr.insert("NS.objects".into(), Value::Array(nums));
+        let arr = o(&mut objs, Value::Dictionary(arr));
+        let key = o(&mut objs, "attributes".into());
+        let mut params = Dictionary::new();
+        params.insert("$class".into(), dict_class);
+        params.insert("NS.keys".into(), Value::Array(vec![key]));
+        params.insert("NS.objects".into(), Value::Array(vec![arr]));
+        root.insert("parameters".into(), o(&mut objs, Value::Dictionary(params)));
+    }
+    if let Some((obj, pid, is_app)) = target {
+        let tr_class = o(&mut objs, class("AXPTranslationObject"));
+        let oid = o(&mut objs, obj.into());
+        let mut tr = Dictionary::new();
+        tr.insert("$class".into(), tr_class);
+        tr.insert("bridgeDelegateToken".into(), Value::Uid(Uid::new(0)));
+        tr.insert("didPopuldateAppInfo".into(), false.into());
+        tr.insert("isApplicationElement".into(), is_app.into());
+        tr.insert("objectID".into(), oid);
+        tr.insert("pid".into(), pid.into());
+        tr.insert("rawElementData".into(), Value::Uid(Uid::new(0)));
+        root.insert("translation".into(), o(&mut objs, Value::Dictionary(tr)));
+    }
+    root.insert("$class".into(), req_class);
+    objs[1] = Value::Dictionary(root);
+    let mut top = Dictionary::new();
+    top.insert("root".into(), Value::Uid(Uid::new(1)));
+    let mut d = Dictionary::new();
+    d.insert("$archiver".into(), "NSKeyedArchiver".into());
+    d.insert("$version".into(), 100000u64.into());
+    d.insert("$top".into(), Value::Dictionary(top));
+    d.insert("$objects".into(), Value::Array(objs));
+    let mut bytes = vec![];
+    Value::Dictionary(d).to_writer_binary(&mut bytes)?;
+    Ok(bytes)
+}
+
+/// Attributes a walk asks for: children (visible, all), frame, labels, ids,
+/// value, type, traits, enabled, placeholder.
+const WALK_ATTRS: [u64; 11] = [9, 8, 21, 33, 3, 25, 53, 61, 77, 27, 42];
+
+// ---- spike: one subscription held open -------------------------------------
+
+/// The `treeDumpType` of a tree response ("AXPTreeDumpTypeInitialDump" /
+/// "AXPTreeDumpTypeAdditionalData"), if any.
+pub fn dump_kind(a: &Archive) -> Option<String> {
+    let root = a.root();
+    a.field(root, "resultData").and_then(|r| a.field(r, "treeDumpType")).and_then(|v| a.text(v))
+}
+
+/// What a reader would compare two trees by: every framed node's label /
+/// identifier / value and its frame, rounded to a point, sorted.
+pub fn signature(t: &Tree) -> Vec<String> {
+    let mut out: Vec<String> = t
+        .nodes
+        .values()
+        .filter_map(|n| {
+            let f = n.attrs.get("frame")?.as_array()?;
+            let s = |k: &str| n.attrs.get(k).and_then(Json::as_str).unwrap_or("").to_owned();
+            let f: Vec<i64> = f.iter().filter_map(Json::as_f64).map(|x| x.round() as i64).collect();
+            Some(format!("{}|{}|{}|{:?}", s("label"), s("identifier"), s("value"), f))
+        })
+        .collect();
+    out.sort();
+    out
+}
+
+/// A held-open subscription: the stream plus the per-screen tree its pushes
+/// build (an initial dump starts a new tree, additional data folds into it).
+pub struct Watch {
+    s: Box<dyn ReadWrite>,
+    pub tree: Tree,
+    pub started: Instant,
+}
+
+impl Watch {
+    pub async fn open(adapter: &mut AdapterHandle, rsd: &RsdHandshake) -> R<Watch> {
+        let port = rsd.services.get(SERVICE).ok_or("remoteAX is not advertised")?.port;
+        let mut s: Box<dyn ReadWrite> = Box::new(adapter.connect(port).await?);
+        let mut caps = plist::Dictionary::new();
+        caps.insert("com.apple.private.DTXBlockCompression".into(), 0.into());
+        caps.insert("com.apple.private.DTXConnection".into(), 1.into());
+        if std::env::var("RETICLE_AX_PINKY").as_deref() == Ok("1") {
+            caps.insert("com.apple.private.DTXBlockCompression".into(), 2.into());
+        }
+        call(&mut s, 1, "_notifyOfPublishedCapabilities:", Value::Dictionary(caps), false).await?;
+        if std::env::var("RETICLE_AX_PINKY").as_deref() == Ok("1") {
+            let m = Message::new(MessageHeader::new(0, 1, 4, 0, 0, true), PayloadHeader::method_invocation(), None, Some("deviceAPIVersion".into()));
+            s.write_all(&m.serialize()).await?;
+        }
+        call(&mut s, 2, "clientNeedsAccessibility:", true.into(), true).await?;
+        Ok(Watch { s, tree: Tree::default(), started: Instant::now() })
+    }
+
+    /// Wait up to `until` for the next tree push; fold it in. `Ok(None)` on
+    /// silence. Returns (kind, nodes in this dump).
+    pub async fn next(&mut self, until: Instant) -> R<Option<(String, usize)>> {
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Ok(None);
+            }
+            let read = AssertUnwindSafe(Message::from_reader(&mut self.s)).catch_unwind();
+            let m = match tokio::time::timeout(left, read).await {
+                Err(_) => return Ok(None),
+                Ok(Err(_)) => return Err("the remoteAX stream could not be parsed".into()),
+                Ok(Ok(m)) => m?,
+            };
+            acknowledge(&mut self.s, &m).await?;
+            eprintln!("{} msg ch={} data={:?} aux={}", self.started.elapsed().as_millis(), m.message_header.channel, m.data, m.aux.as_ref().map_or(0, |a| a.values.len()));
+            let Some(AuxValue::Array(bytes)) = m.aux.as_ref().and_then(|a| a.values.first()) else { continue };
+            let Some(outer) = Archive::parse(bytes) else { continue };
+            let Some(inner) = outer.data(outer.root()).and_then(Archive::parse) else { continue };
+            let kind = dump_kind(&inner).unwrap_or_default();
+            let mut alone = Tree::default();
+            if !alone.absorb(&inner) {
+                let r = inner.root();
+                let n = |k: &str| inner.field(r, k).and_then(|v| inner.uint(v));
+                eprintln!(
+                    "{} non-tree: selector={:?} type={:?} notification={:?}",
+                    self.started.elapsed().as_millis(),
+                    m.data,
+                    n("associatedRequestType"),
+                    n("notification")
+                );
+                continue;
+            }
+            if kind.contains("Initial") {
+                self.tree = Tree::default();
+            }
+            self.tree.absorb(&inner);
+            return Ok(Some((kind, alone.nodes.len())));
+        }
+    }
+
+    /// Spike: request type 4 (the frontmost app), client type 2, as Pinky's
+    /// `archiveAXPRequest` lays it out.
+    pub async fn poke(&mut self, id: u32) -> R<()> {
+        use plist::{Dictionary, Uid};
+        let class = |n: &str| {
+            let mut d = Dictionary::new();
+            d.insert("$classname".into(), n.into());
+            d.insert("$classes".into(), Value::Array(vec![n.into(), "NSObject".into()]));
+            Value::Dictionary(d)
+        };
+        let mut root = Dictionary::new();
+        for (k, v) in [("requestType", 4u64), ("attributeType", 0), ("actionType", 0), ("clientType", 2)] {
+            root.insert(k.into(), v.into());
+        }
+        root.insert("translation".into(), Value::Uid(Uid::new(0)));
+        root.insert("parameters".into(), Value::Uid(Uid::new(0)));
+        root.insert("$class".into(), Value::Uid(Uid::new(2)));
+        let mut top = Dictionary::new();
+        top.insert("root".into(), Value::Uid(Uid::new(1)));
+        let mut d = Dictionary::new();
+        d.insert("$archiver".into(), "NSKeyedArchiver".into());
+        d.insert("$version".into(), 100000u64.into());
+        d.insert("$top".into(), Value::Dictionary(top));
+        d.insert("$objects".into(), Value::Array(vec!["$null".into(), Value::Dictionary(root), class("AXPTranslatorRequest")]));
+        let mut bytes = vec![];
+        Value::Dictionary(d).to_writer_binary(&mut bytes)?;
+        call(&mut self.s, id, "processDataFromHost:", Value::Data(bytes), false).await
+    }
+
+    /// Spike: request type 5 (attributes 8, 21, 33) on every element the held
+    /// tree knows, like the start of a Pinky walk.
+    pub async fn walk(&mut self, mut id: u32) -> R<usize> {
+        use plist::{Dictionary, Uid};
+        let Some(&(_, Some(pid))) = self.tree.apps.first() else { return Ok(0) };
+        let ids: Vec<u64> = self.tree.nodes.keys().copied().collect();
+        let app = self.tree.apps[0].0;
+        let mut answered = 0;
+        for obj in ids {
+            let class = |n: &str| {
+                let mut d = Dictionary::new();
+                d.insert("$classname".into(), n.into());
+                d.insert("$classes".into(), Value::Array(vec![n.into(), "NSObject".into()]));
+                Value::Dictionary(d)
+            };
+            let o = |objs: &mut Vec<Value>, v: Value| { objs.push(v); Value::Uid(Uid::new((objs.len() - 1) as u64)) };
+            let mut objs: Vec<Value> = vec!["$null".into(), Value::Boolean(false)];
+            let req_class = o(&mut objs, class("AXPTranslatorRequest"));
+            let tr_class = o(&mut objs, class("AXPTranslationObject"));
+            let arr_class = o(&mut objs, class("NSArray"));
+            let dict_class = o(&mut objs, class("NSDictionary"));
+            let nums: Vec<Value> = [8u64, 21, 33].iter().map(|n| o(&mut objs, (*n).into())).collect();
+            let mut arr = Dictionary::new();
+            arr.insert("$class".into(), arr_class);
+            arr.insert("NS.objects".into(), Value::Array(nums));
+            let arr = o(&mut objs, Value::Dictionary(arr));
+            let key = o(&mut objs, "attributes".into());
+            let mut params = Dictionary::new();
+            params.insert("$class".into(), dict_class);
+            params.insert("NS.keys".into(), Value::Array(vec![key]));
+            params.insert("NS.objects".into(), Value::Array(vec![arr]));
+            let params = o(&mut objs, Value::Dictionary(params));
+            let oid = o(&mut objs, obj.into());
+            let mut tr = Dictionary::new();
+            tr.insert("$class".into(), tr_class);
+            tr.insert("bridgeDelegateToken".into(), Value::Uid(Uid::new(0)));
+            tr.insert("didPopuldateAppInfo".into(), false.into());
+            tr.insert("isApplicationElement".into(), (obj == app).into());
+            tr.insert("objectID".into(), oid);
+            tr.insert("pid".into(), pid.into());
+            tr.insert("rawElementData".into(), Value::Uid(Uid::new(0)));
+            let tr = o(&mut objs, Value::Dictionary(tr));
+            let mut root = Dictionary::new();
+            for (k, v) in [("requestType", 5u64), ("attributeType", 0), ("actionType", 0), ("clientType", 2)] {
+                root.insert(k.into(), v.into());
+            }
+            root.insert("translation".into(), tr);
+            root.insert("parameters".into(), params);
+            root.insert("$class".into(), req_class);
+            objs[1] = Value::Dictionary(root);
+            let mut top = Dictionary::new();
+            top.insert("root".into(), Value::Uid(Uid::new(1)));
+            let mut d = Dictionary::new();
+            d.insert("$archiver".into(), "NSKeyedArchiver".into());
+            d.insert("$version".into(), 100000u64.into());
+            d.insert("$top".into(), Value::Dictionary(top));
+            d.insert("$objects".into(), Value::Array(objs));
+            let mut bytes = vec![];
+            Value::Dictionary(d).to_writer_binary(&mut bytes)?;
+            id += 1;
+            call(&mut self.s, id, "processDataFromHost:", Value::Data(bytes), false).await?;
+            // one at a time: answers carry no request id
+            let until = Instant::now() + Duration::from_millis(500);
+            loop {
+                let left = until.saturating_duration_since(Instant::now());
+                let read = AssertUnwindSafe(Message::from_reader(&mut self.s)).catch_unwind();
+                let Ok(Ok(m)) = tokio::time::timeout(left, read).await else { break };
+                let m = m?;
+                acknowledge(&mut self.s, &m).await?;
+                let Some(AuxValue::Array(bytes)) = m.aux.as_ref().and_then(|a| a.values.first()) else { continue };
+                let Some(outer) = Archive::parse(bytes) else { continue };
+                let Some(inner) = outer.data(outer.root()).and_then(Archive::parse) else { continue };
+                let t = inner.field(inner.root(), "associatedRequestType").and_then(|v| inner.uint(v));
+                if t == Some(5) { answered += 1; break; }
+                eprintln!("{} during walk: type {:?}", self.started.elapsed().as_millis(), t);
+            }
+        }
+        Ok(answered)
+    }
+
+
+    /// Send one request and wait for the answer of `kind`.
+    async fn ask(&mut self, id: u32, bytes: Vec<u8>, kind: u64) -> R<Option<Archive>> {
+        call(&mut self.s, id, "processDataFromHost:", Value::Data(bytes), false).await?;
+        let until = Instant::now() + Duration::from_millis(1000);
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            let read = AssertUnwindSafe(Message::from_reader(&mut self.s)).catch_unwind();
+            let Ok(Ok(m)) = tokio::time::timeout(left, read).await else { return Ok(None) };
+            let m = m?;
+            acknowledge(&mut self.s, &m).await?;
+            let Some(AuxValue::Array(bytes)) = m.aux.as_ref().and_then(|a| a.values.first()) else { continue };
+            let Some(outer) = Archive::parse(bytes) else { continue };
+            let Some(inner) = outer.data(outer.root()).and_then(Archive::parse) else { continue };
+            if inner.field(inner.root(), "associatedRequestType").and_then(|v| inner.uint(v)) == Some(kind) {
+                return Ok(Some(inner));
+            }
+        }
+    }
+
+    /// Spike: a request/answer walk from the frontmost app, breadth first.
+    pub async fn walk_fresh(&mut self, cap: usize) -> R<Tree> {
+        let mut t = Tree::default();
+        let app = self.ask(500, request(4, None, &[])?, 4).await?;
+        let front = app.as_ref().and_then(|a| {
+            let r = a.field(a.root(), "resultData")?;
+            Some((a.field(r, "objectID").and_then(|v| a.uint(v))?, a.field(r, "pid").and_then(|v| a.uint(v))?))
+        });
+        // No frontmost app (the home screen): the root the subscription's dump named.
+        let (id, pid) = match front {
+            Some(f) => f,
+            None => match self.tree.apps.first() {
+                Some(&(id, Some(pid))) => { eprintln!("walk: no frontmost app, using the dump's root"); (id, pid) }
+                _ => return Err("no frontmost app".into()),
+            },
+        };
+        t.apps.push((id, Some(pid)));
+        let mut queue = std::collections::VecDeque::from([id]);
+        let mut n = 600u32;
+        while let Some(obj) = queue.pop_front() {
+            if t.nodes.contains_key(&obj) || t.nodes.len() >= cap {
+                continue;
+            }
+            n += 1;
+            let Some(a) = self.ask(n, request(5, Some((obj, pid, obj == id)), &WALK_ATTRS)?, 5).await? else { break };
+            let node = t.nodes.entry(obj).or_default();
+            if let Some(data) = a.field(a.root(), "resultData") {
+                for (key, value) in a.entries(data) {
+                    if let Some(attribute) = a.uint(key) {
+                        apply(&a, node, attribute, value);
+                    }
+                }
+            }
+            let kids = if node.visible_children.is_empty() { node.children.clone() } else { node.visible_children.clone() };
+            queue.extend(kids);
+        }
+        Ok(t)
+    }
+
+    pub async fn close(mut self) {
+        let _ = call(&mut self.s, 3, "clientNeedsAccessibility:", false.into(), true).await;
+        let _ = self.s.shutdown().await;
+    }
 }
 
 #[cfg(test)]
