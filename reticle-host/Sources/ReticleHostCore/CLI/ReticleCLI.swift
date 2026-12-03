@@ -50,6 +50,9 @@ public enum ReticleCLI {
 
     Every command takes --serial <id> (or ANDROID_SERIAL) and --json.
     iOS: pass --target ios.
+    Commands that change the device (act except wait, app launch|inject, mutate,
+    system input) lease it to the calling worktree; another worktree is refused
+    with `lease held` until 5 min idle, or takes over with RETICLE_LEASE_STEAL=1.
     """
 
     /// Runs the Reticle CLI and returns a process exit code.
@@ -266,6 +269,10 @@ public enum ReticleCLI {
     /// consumers. That projection is opt-in, and never the primary channel — the
     /// outcome is always a field in the result (see `cmdAct`).
     private static func dispatch(command: String, args: Args, backend: HostBackend) async throws -> Int32 {
+        let sub = args.positional(1)
+        if DeviceLease.gates(command, sub), let device = await leaseDevice(command: command, args: args, backend: backend) {
+            try DeviceLease.acquire(device: device, command: [command, sub].compactMap { $0 }.joined(separator: " "))
+        }
         switch command {
         case "doctor": try await cmdDoctor(backend, args)
         case "devices": try await cmdDevices(backend, args)
@@ -309,6 +316,19 @@ public enum ReticleCLI {
             throw HelperError("unknown command: \(command)")
         }
         return 0
+    }
+
+    /// The device a gated command will drive, resolved the way the command itself
+    /// will resolve it. nil when it cannot be told (no device, several and no
+    /// `--serial`): the command then fails on device selection by itself, so no
+    /// lease is needed.
+    private static func leaseDevice(command: String, args: Args, backend: HostBackend) async -> String? {
+        if let serial = args.option("serial"), serial != "true" { return serial }
+        if command == "system" { return try? ReticleSystemCommands.deviceId(args) }
+        if (args.option("target") ?? "android") == "ios" { return try? await Simctl.resolveUdid(nil) }
+        if let env = ProcessInfo.processInfo.environment["ANDROID_SERIAL"], !env.isEmpty { return env }
+        let ready = (try? await backend.listDevices())?.filter { $0.state == "device" } ?? []
+        return ready.count == 1 ? ready[0].serial : nil
     }
 
     private static func shouldUseDaemonHelper(_ args: Args) -> Bool {
