@@ -220,6 +220,15 @@ using system-pipeline HID.
   tightens single-capture consistency.
 - **Typed schema for the remaining event families** — S. `network.*` payloads are
   schema'd and pinned from both languages; action/runtime payloads are not.
+- **System-channel tree by walk** — M. Keep a remoteAX subscription in
+  `reticle-device`'s resident session and answer `tree` with a request/answer walk
+  on it instead of a new subscription per read: measured 0.07–0.3 s against
+  1.8–2.7 s, and a `system tap` reads twice. The design has to handle what the
+  spike did not: answers carry no request id, so one request at a time and a
+  timed-out request ends the session; the home screen answers no frontmost-app
+  request (use SpringBoard's root); elements of another process (the keyboard,
+  widgets) have their own pid; and the pid→bundle lookup (~0.3 s per read) wants
+  caching per pid. See *Investigated and dropped* for why not the pushes.
 - **Rule matcher predicates for headers/body** — S, *on demand only*. Add when a
   concrete case appears, not before.
 
@@ -405,6 +414,26 @@ which needs backbone visibility unification, not a poll layer. `tap --settle`
 (landed) is the narrow, honest slice of this: same resolution path as the tap
 itself, position only, and it says so — see the sweep record below for the measured
 case where position-stability is *not* enough.
+
+**Reading the system tree from the phone's own pushes** — dropped on measurement
+(2026-12-03, iPhone 13 Pro Max / iOS 27.0.1, USB). Pinky (Apache-2.0, a design
+reference) notes that once `clientNeedsAccessibility` is on, the phone pushes the
+whole visible tree after every screen change, so a resident subscription could
+answer `system tree` from its cache. On this phone it does not: across a dozen
+screen changes (navigating in and out of a settings page, a system alert appearing
+and being dismissed, the home screen changing on its own) held for up to 30 s, the
+only pushes were the two dumps every subscription gets when it opens. Answering
+`hostAPIVersion` with Xcode's 7 (Reticle sends a bare acknowledgement), calling
+`deviceAPIVersion` first, a block-compression capability of 2, a frontmost-app
+request (type 4) after each change, and a type-5 walk of every element made no
+difference. A cached tree would therefore have been stale in 5 of 6 measured
+reads, silently. What the same experiment did find is the cheap path: on the open
+subscription, a breadth-first walk (type 4 for the frontmost app, then type 5 with
+the children, frame, label, identifier, value, type and traits attributes, one
+request at a time, ~8 ms each) read a tree identical to a fresh `tree` read in
+72–300 ms on a settings page, a system alert and the home screen, against
+1.8–2.7 s for the fresh read. It is listed under *Phase remainders*. The
+experiment's code is on the `spike/remoteax-pushed-tree` branch.
 
 **L2 agent-assisted CA trust / pinning neutralization** — rejected; see the capture
 proxy decision above.
