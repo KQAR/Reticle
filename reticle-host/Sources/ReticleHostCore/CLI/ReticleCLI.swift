@@ -25,11 +25,13 @@ public enum ReticleCLI {
       status                  runtime health + identity for one package
       app launch|inject       start a linked app, or load the runtime into a
                               running debuggable one over JDWP
-      ui report|compact|tree|outline|node|style|regions|coverage|screenshot
+      ui report|compact|tree|outline|node|style|regions|coverage|screenshot|read-list
                               capture and project the running UI (`coverage`
                               reports how much of the screen has no selector
                               over it, and why; `outline` and the `--alias`
-                              it hands out are Android-only)
+                              it hands out are Android-only; `read-list` drags
+                              one list screen by screen and returns its lines
+                              with the overlap removed)
       act tap|swipe|drag|type|scroll-to|wheel|wait|batch|activate|hide-keyboard
                               drive real input (`wheel` converges a picker column
                               on a value using the wheel's own reading; it is
@@ -313,6 +315,7 @@ public enum ReticleCLI {
             case "regions": try await cmdUiRender(backend, args, view: "regions")
             case "style": try await cmdUiRender(backend, args, view: "style")
             case "coverage": try await cmdUiRender(backend, args, view: "coverage")
+            case "read-list": return try await cmdUiReadList(backend, args)
             default: throw HelperError("unknown ui subcommand: \(args.positional(1) ?? "<none>")")
             }
         default:
