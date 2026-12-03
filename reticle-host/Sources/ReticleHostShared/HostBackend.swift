@@ -223,8 +223,10 @@ public struct ActRequest: @unchecked Sendable {
     public var noSettle: Bool = false
     public var settleTimeoutMs: Int?
     /// `wait` only. `textContains` is named apart from `text` on the wire so a
-    /// batch step can never be read as a `type`.
-    public var waitFor: String?
+    /// batch step can never be read as a `type`. `waitFor` holds every `--for`
+    /// given: several are candidates (any-of, or all-of with `--gone`), sent as an
+    /// array; one stays a plain string on the wire.
+    public var waitFor: [String] = []
     public var waitGone: Bool = false
     public var waitIdle: Bool = false
     public var textContains: String?
@@ -266,7 +268,7 @@ public struct ActRequest: @unchecked Sendable {
         if settle { out["settle"] = true }
         if noSettle { out["noSettle"] = true }
         if let settleTimeoutMs { out["settleTimeoutMs"] = settleTimeoutMs }
-        if let waitFor { out["for"] = waitFor }
+        if waitFor.count == 1 { out["for"] = waitFor[0] } else if !waitFor.isEmpty { out["for"] = waitFor }
         if waitGone { out["gone"] = true }
         if waitIdle { out["idle"] = true }
         if let textContains { out["textContains"] = textContains }
@@ -561,7 +563,11 @@ public extension ActRequest {
         request.settle = flag("settle")
         request.noSettle = flag("noSettle")
         request.settleTimeoutMs = int("settleTimeoutMs")
-        request.waitFor = string("for")
+        switch take("for") {
+        case let many as [Any]: request.waitFor = many.map { "\($0)" }
+        case let one?: request.waitFor = ["\(one)"]
+        case nil: break
+        }
         request.waitGone = flag("gone")
         request.waitIdle = flag("idle")
         request.textContains = string("textContains")

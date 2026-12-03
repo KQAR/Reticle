@@ -137,6 +137,14 @@
       "expect": { "outcome": "absent", "reasons": [], "caveats": [] }
     },
     {
+      "name": "gone on an ambiguous label is unknowable, not satisfied",
+      "$comment": "An ambiguous label matched several nodes, so it is plainly not gone. The probe carries resolved=false (the resolver refused to pick one), which used to satisfy `gone` outright.",
+      "predicate": { "kind": "gone", "selector": { "label": "Cancel" } },
+      "probe": { "resolved": false, "digest": "a", "ambiguous": true },
+      "quiet": true,
+      "expect": { "outcome": "unknowable", "reasons": ["selector-ambiguous"], "caveats": [] }
+    },
+    {
       "name": "text satisfied by a substring match",
       "predicate": { "kind": "text", "selector": { "testId": "checkout.status" }, "textContains": "Paid" },
       "probe": { "resolved": true, "source": "semantic:testId", "observedText": "Paid!", "digest": "a" },
@@ -202,6 +210,140 @@
       "probe": { "resolved": false, "windowFocused": false, "digest": "a" },
       "quiet": true,
       "expect": { "outcome": "resolved", "reasons": [], "caveats": ["window-unfocused"] }
+    }
+  ],
+  "multiCasesComment": "Waits on several candidates (`act wait --for A --for B`). Each candidate is classified by the single-candidate table above against the SAME snapshot, then combined with three-valued (Kleene) logic: appear/text is ANY-of, gone is ALL-of. `which` is the index of the candidate that decided the outcome (omitted = none did). The probes in one case share their screen-level fields (digest, focus, scroll travel, DOM markers), because they come from one capture.",
+  "multiCases": [
+    {
+      "name": "any-of resolves on the branch that came true and names it",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "digest": "a" } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "payment.failed" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "resolved", "which": 1 }
+    },
+    {
+      "name": "any-of with two branches true picks the first in stated order",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "a" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a" } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "b" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "resolved", "which": 0 }
+    },
+    {
+      "name": "any-of carries only the winner's caveats",
+      "$comment": "The losing candidate decided nothing, so its state must not leak into the caveats.",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "digest": "a" } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "payment.failed" } }, "probe": { "resolved": true, "source": "semantic:testId", "occludedBy": "keyboard", "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "resolved", "caveats": ["occluded-by:keyboard"], "which": 1 }
+    },
+    {
+      "name": "any-of with every candidate an honest miss is absent",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "digest": "a" } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "payment.failed" } }, "probe": { "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "absent" }
+    },
+    {
+      "name": "any-of miss with one unknowable candidate is unknowable",
+      "$comment": "The heart of the combination rule. The native candidate is an honest miss, but the css one could not have been seen, and it may be the very branch that came true. Reporting absent would tell an agent 'neither outcome happened' when one of them was never looked at.",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "digest": "a", "domUnavailable": true } },
+        { "predicate": { "kind": "appear", "selector": { "cssSelector": "#pay-error" } }, "probe": { "digest": "a", "domUnavailable": true } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "unknowable", "reasons": ["dom:unavailable"] }
+    },
+    {
+      "name": "any-of resolves even when another candidate is unknowable",
+      "$comment": "A fact beats a doubt: one branch resolved, which is all an any-of asks.",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "cssSelector": "#pay-error" } }, "probe": { "digest": "a", "domUnavailable": true } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a", "domUnavailable": true } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "resolved", "which": 1 }
+    },
+    {
+      "name": "any-of on a screen that never settled reports the reason once",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "digest": "z" } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "payment.failed" } }, "probe": { "digest": "z" } }
+      ],
+      "quiet": false,
+      "expect": { "outcome": "unknowable", "reasons": ["tree-still-changing"] }
+    },
+    {
+      "name": "any-of unknowable reasons are the de-duplicated union",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "label": "Retry" } }, "probe": { "digest": "a", "windowFocused": false, "scrollTravel": ["@list scroll:down"], "ambiguous": true } },
+        { "predicate": { "kind": "appear", "selector": { "testId": "order.placed" } }, "probe": { "digest": "a", "windowFocused": false, "scrollTravel": ["@list scroll:down"] } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "unknowable", "reasons": ["selector-ambiguous", "window-unfocused", "@list scroll:down"] }
+    },
+    {
+      "name": "a single candidate names no winner",
+      "$comment": "One candidate IS the single-candidate table; `which` only exists to tell several apart.",
+      "candidates": [
+        { "predicate": { "kind": "appear", "selector": { "testId": "cart.total" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "resolved" }
+    },
+    {
+      "name": "all-gone resolves once every candidate is gone",
+      "candidates": [
+        { "predicate": { "kind": "gone", "selector": { "testId": "spinner" } }, "probe": { "digest": "a", "scrollTravel": ["@list scroll:down"] } },
+        { "predicate": { "kind": "gone", "selector": { "testId": "loading.label" } }, "probe": { "digest": "a", "scrollTravel": ["@list scroll:down"] } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "resolved", "caveats": ["may-be-unbound-not-removed", "@list scroll:down"] }
+    },
+    {
+      "name": "all-gone with one candidate still there is absent and names it",
+      "candidates": [
+        { "predicate": { "kind": "gone", "selector": { "testId": "spinner" } }, "probe": { "digest": "a" } },
+        { "predicate": { "kind": "gone", "selector": { "testId": "loading.label" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "absent", "which": 1 }
+    },
+    {
+      "name": "all-gone with a still-present candidate is absent even beside an unknowable one",
+      "$comment": "A definite false makes the conjunction false, whatever the doubtful candidate turns out to be.",
+      "candidates": [
+        { "predicate": { "kind": "gone", "selector": { "label": "Cancel" } }, "probe": { "digest": "a", "ambiguous": true } },
+        { "predicate": { "kind": "gone", "selector": { "testId": "spinner" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "a" } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "absent", "which": 1 }
+    },
+    {
+      "name": "all-gone with one gone and one unknowable is unknowable",
+      "candidates": [
+        { "predicate": { "kind": "gone", "selector": { "testId": "spinner" } }, "probe": { "digest": "a" } },
+        { "predicate": { "kind": "gone", "selector": { "label": "Cancel" } }, "probe": { "digest": "a", "ambiguous": true } }
+      ],
+      "quiet": true,
+      "expect": { "outcome": "unknowable", "reasons": ["selector-ambiguous"] }
+    },
+    {
+      "name": "all-gone with a candidate still present on an unsettled screen is unknowable",
+      "$comment": "Same rule as a single gone: a node seen mid-transition is not established as staying.",
+      "candidates": [
+        { "predicate": { "kind": "gone", "selector": { "testId": "spinner" } }, "probe": { "digest": "z" } },
+        { "predicate": { "kind": "gone", "selector": { "testId": "loading.label" } }, "probe": { "resolved": true, "source": "semantic:testId", "digest": "z" } }
+      ],
+      "quiet": false,
+      "expect": { "outcome": "unknowable", "reasons": ["tree-still-changing"] }
     }
   ]
 }

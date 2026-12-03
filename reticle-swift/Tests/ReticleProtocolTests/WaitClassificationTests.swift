@@ -10,15 +10,17 @@ final class WaitClassificationTests: XCTestCase {
         var outcome: WaitOutcome
         var reasons: [String] = []
         var caveats: [String] = []
+        var which: Int?
 
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             outcome = try c.decode(WaitOutcome.self, forKey: .outcome)
             reasons = try c.decodeIfPresent([String].self, forKey: .reasons) ?? []
             caveats = try c.decodeIfPresent([String].self, forKey: .caveats) ?? []
+            which = try c.decodeIfPresent(Int.self, forKey: .which)
         }
 
-        enum CodingKeys: String, CodingKey { case outcome, reasons, caveats }
+        enum CodingKeys: String, CodingKey { case outcome, reasons, caveats, which }
     }
 
     private struct Case: Decodable {
@@ -29,11 +31,24 @@ final class WaitClassificationTests: XCTestCase {
         var expect: Expect
     }
 
-    private struct Cases: Decodable {
-        var cases: [Case]
+    private struct Candidate: Decodable {
+        var predicate: WaitPredicate
+        var probe: WaitProbe
     }
 
-    private func loadCases() throws -> [Case] {
+    private struct MultiCase: Decodable {
+        var name: String
+        var candidates: [Candidate]
+        var quiet: Bool
+        var expect: Expect
+    }
+
+    private struct Cases: Decodable {
+        var cases: [Case]
+        var multiCases: [MultiCase]
+    }
+
+    private func loadFixture() throws -> Cases {
         // <repo>/reticle-swift/Tests/ReticleProtocolTests/<this file>
         let here = URL(fileURLWithPath: #filePath)
         let repoRoot = here.deletingLastPathComponent().deletingLastPathComponent()
@@ -41,7 +56,51 @@ final class WaitClassificationTests: XCTestCase {
         let fixture = repoRoot
             .appendingPathComponent("reticle-protocol/fixtures/wait-classification.cases.json")
         let data = try Data(contentsOf: fixture)
-        return try JSONDecoder().decode(Cases.self, from: data).cases
+        return try JSONDecoder().decode(Cases.self, from: data)
+    }
+
+    private func loadCases() throws -> [Case] { try loadFixture().cases }
+
+    func testEveryMultiCandidateCaseCombinesAsSpecified() throws {
+        let cases = try loadFixture().multiCases
+        var failures: [String] = []
+        for c in cases {
+            let actual = WaitVerdict.classify(
+                c.candidates.map(\.predicate), c.candidates.map(\.probe), quiet: c.quiet
+            )
+            if actual.outcome != c.expect.outcome || actual.reasons != c.expect.reasons
+                || actual.caveats != c.expect.caveats || actual.which != c.expect.which {
+                failures.append(
+                    """
+                      - \(c.name)
+                          expected outcome=\(c.expect.outcome) reasons=\(c.expect.reasons) caveats=\(c.expect.caveats) which=\(String(describing: c.expect.which))
+                          actual   outcome=\(actual.outcome) reasons=\(actual.reasons) caveats=\(actual.caveats) which=\(String(describing: actual.which))
+                    """
+                )
+            }
+        }
+        XCTAssertTrue(failures.isEmpty, "multi-candidate wait disagreed with the fixture:\n" + failures.joined(separator: "\n"))
+        // Guards the guard: both combinators must reach all three outcomes.
+        for kind in [WaitPredicateKind.appear, .gone] {
+            let outcomes = Set(cases.filter { $0.candidates.count > 1 && $0.candidates[0].predicate.kind == kind }
+                .map(\.expect.outcome))
+            XCTAssertEqual(outcomes, Set(WaitOutcome.allCases), "\(kind) multi-candidate cases must cover every outcome")
+        }
+    }
+
+    func testMultiCandidateStopTestMatchesTheCombinator() {
+        let a = WaitPredicate(kind: .appear, selector: Selector(testId: "a"))
+        let b = WaitPredicate(kind: .appear, selector: Selector(testId: "b"))
+        let hit = WaitProbe(resolved: true, digest: "x"), miss = WaitProbe(digest: "x")
+        XCTAssertTrue(WaitVerdict.satisfied([a, b], [miss, hit]))
+        XCTAssertFalse(WaitVerdict.satisfied([a, b], [miss, miss]))
+        let ga = WaitPredicate(kind: .gone, selector: Selector(testId: "a"))
+        let gb = WaitPredicate(kind: .gone, selector: Selector(testId: "b"))
+        XCTAssertFalse(WaitVerdict.satisfied([ga, gb], [miss, hit]), "all-gone needs every candidate gone")
+        XCTAssertTrue(WaitVerdict.satisfied([ga, gb], [miss, miss]))
+        XCTAssertEqual(WaitPredicate.describe([a, b]), "any of: appear testId=a | appear testId=b")
+        XCTAssertEqual(WaitPredicate.describe([ga, gb]), "all of: gone testId=a | gone testId=b")
+        XCTAssertEqual(WaitPredicate.describe([a]), "appear testId=a")
     }
 
     func testEveryFixtureCaseClassifiesAsSpecified() throws {

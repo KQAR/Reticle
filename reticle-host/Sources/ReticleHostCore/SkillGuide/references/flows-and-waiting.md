@@ -17,7 +17,18 @@ reticle act wait --package <pkg> --for '#spinner' --gone             # disappear
 reticle act wait --package <pkg> --for '#checkout.status' --text 'Paid'
 reticle act wait --package <pkg> --idle                              # screen stops changing
 reticle act wait --package <pkg> --for 'css=#pay' --timeout 15000
+reticle act wait --package <pkg> --for '#order.placed' --for '#payment.failed'  # whichever comes
 ```
+
+**When more than one screen can come next** (success or failure, a dialog or the
+next page), repeat `--for` instead of waiting on one branch and sleeping: waiting
+on the success node alone burns the whole `--timeout` when the failure screen shows
+up, and then only tells you success is absent. With several `--for` the wait
+returns as soon as **any** candidate resolves and names it with `which=`; add
+`--gone` and it waits until **all** of them are gone (`which=` then names one still
+there). Every `--for` is resolved against the same capture. `--text` and `--idle`
+take a single `--for`. In a batch step, `"for"` is an array:
+`{ "gesture": "wait", "for": ["#order.placed", "#payment.failed"], "strict": true }`.
 
 Two budgets, not one. `--timeout <ms>` (default 10000) is how long to keep
 looking; `--quiet-for <ms>` (default 400) is how long the tree must stop changing
@@ -47,6 +58,14 @@ The distinction is the whole point: `UNKNOWABLE` shows up when another process's
 window holds focus, a list has not bound the row, a DOM is unreadable, a `--label`
 is ambiguous, or the screen never settled. Treating it as `ABSENT` is how you end
 up reporting a working feature as broken.
+
+With several `--for`, `ABSENT` means **every** candidate was an honest miss. If one
+of them could not be seen (say a `css=` candidate while the DOM is unreadable), the
+result is `UNKNOWABLE` even when the others are clean misses, because the one nobody
+could see may be the branch that actually happened. A candidate that resolves still
+wins over the ones that could not be seen. For `--gone`: one candidate still on a
+settled screen makes it `ABSENT`; otherwise any candidate that could not be seen
+makes it `UNKNOWABLE`.
 
 `caveats:` never change the outcome but must not be ignored — chiefly
 `occluded-by:keyboard` (it resolved, and a tap would still land on the keyboard)

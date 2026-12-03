@@ -51,6 +51,15 @@ public struct WaitPredicate: Codable, Sendable {
             return "text \(sel ?? "?") contains \(needle)"
         }
     }
+
+    /// Rendering for a wait on several candidates (`--for` repeated): the one
+    /// candidate's own line, else which way they combine — see
+    /// `WaitVerdict.classify(_:_:quiet:)` for why `gone` is "all" and the rest "any".
+    public static func describe(_ candidates: [WaitPredicate]) -> String {
+        if candidates.count == 1 { return candidates[0].describe() }
+        let joiner = candidates.first?.kind == .gone ? "all of: " : "any of: "
+        return joiner + candidates.map { $0.describe() }.joined(separator: " | ")
+    }
 }
 
 /// One poll's worth of observation, derived from a snapshot + its compact form.
@@ -245,7 +254,9 @@ public struct WaitProbe: Codable, Sendable {
         // `idle` is decided by quiescence across polls, never by one probe.
         case .idle: return false
         case .appear: return resolved
-        case .gone: return !resolved
+        // An ambiguous selector matched SEVERAL nodes, which is the opposite of
+        // gone; it used to slip through as "did not resolve" and report `resolved`.
+        case .gone: return !resolved && !ambiguous
         case .text:
             guard resolved, let needle = predicate.textContains else { return false }
             return observedText?.contains(needle) == true
@@ -271,11 +282,16 @@ public struct WaitVerdict: Codable, Sendable {
     public var reasons: [String]
     /// Facts that do not change the outcome but must not be ignored.
     public var caveats: [String]
+    /// Multi-candidate waits only: the index of the candidate that DECIDED the
+    /// outcome — for any-of, the one that resolved; for all-gone, one that still
+    /// resolves. Nil when no single candidate decided it.
+    public var which: Int?
 
-    public init(outcome: WaitOutcome, reasons: [String] = [], caveats: [String] = []) {
+    public init(outcome: WaitOutcome, reasons: [String] = [], caveats: [String] = [], which: Int? = nil) {
         self.outcome = outcome
         self.reasons = reasons
         self.caveats = caveats
+        self.which = which
     }
 
     public static let reasonTreeStillChanging = "tree-still-changing"
@@ -346,6 +362,57 @@ public struct WaitVerdict: Codable, Sendable {
         return reasons.isEmpty
             ? WaitVerdict(outcome: .absent)
             : WaitVerdict(outcome: .unknowable, reasons: reasons)
+    }
+
+    /// Several candidates, each probed on the SAME snapshot. Every candidate is
+    /// classified by the single-candidate table above, then combined with
+    /// three-valued (Kleene) logic, so `unknowable` is never laundered into a
+    /// definite answer:
+    ///
+    /// - appear / text — **any of**: `resolved` as soon as one candidate is (the
+    ///   first in stated order wins a tie, `which` names it); `absent` only when
+    ///   EVERY candidate is an honest negative; otherwise `unknowable`. One
+    ///   unknowable candidate poisons a miss, because it could be the very branch
+    ///   that came true.
+    /// - gone — **all of**: `resolved` only when every candidate is gone; `absent`
+    ///   as soon as one still resolves on a settled screen (`which` names it), since
+    ///   that alone makes the conjunction false; otherwise `unknowable`.
+    ///
+    /// Reasons and caveats are the de-duplicated union of the candidates that
+    /// decided the outcome.
+    public static func classify(_ candidates: [WaitPredicate], _ probes: [WaitProbe], quiet: Bool) -> WaitVerdict {
+        precondition(!candidates.isEmpty && candidates.count == probes.count, "one probe per candidate")
+        if candidates.count == 1 { return classify(candidates[0], probes[0], quiet: quiet) }
+        let each = zip(candidates, probes).map { classify($0, $1, quiet: quiet) }
+        func union(_ lists: [[String]]) -> [String] {
+            var seen = Set<String>()
+            return lists.joined().filter { seen.insert($0).inserted }
+        }
+        let unknown = each.filter { $0.outcome == .unknowable }
+        if candidates[0].kind == .gone {
+            if each.allSatisfy({ $0.outcome == .resolved }) {
+                return WaitVerdict(outcome: .resolved, caveats: union(each.map(\.caveats)))
+            }
+            if let i = each.firstIndex(where: { $0.outcome == .absent }) {
+                return WaitVerdict(outcome: .absent, which: i)
+            }
+            return WaitVerdict(outcome: .unknowable, reasons: union(unknown.map(\.reasons)))
+        }
+        if let i = each.firstIndex(where: { $0.outcome == .resolved }) {
+            var verdict = each[i]
+            verdict.which = i
+            return verdict
+        }
+        return unknown.isEmpty
+            ? WaitVerdict(outcome: .absent)
+            : WaitVerdict(outcome: .unknowable, reasons: union(unknown.map(\.reasons)))
+    }
+
+    /// The poll loop's stop test for several candidates, combined the way
+    /// `classify(_:_:quiet:)` combines them: any-of, or all-of for `gone`.
+    public static func satisfied(_ candidates: [WaitPredicate], _ probes: [WaitProbe]) -> Bool {
+        let hits = zip(probes, candidates).map { $0.satisfies($1) }
+        return candidates.first?.kind == .gone ? hits.allSatisfy { $0 } : hits.contains(true)
     }
 
     /// Lost focus is a caveat even on success: the predicate held in this app's

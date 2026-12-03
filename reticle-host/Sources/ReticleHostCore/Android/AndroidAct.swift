@@ -220,12 +220,12 @@ extension AndroidBackend {
     /// Like iOS, a wait honours `--verify` but writes no trace.
     private func wait(_ request: ActRequest) async throws -> [String: Any] {
         let params = request.wireParams
-        let predicate = try WaitRunner.predicate(from: params)
+        let predicates = try WaitRunner.predicates(from: params)
         let snapshots = AndroidSnapshots(transport, package: request.package)
         let fetch: SnapshotFetch = { try snapshots.fetch() }
         let run = {
             try await WaitRunner(fetch: fetch).run(
-                predicate: predicate,
+                predicates: predicates,
                 timeoutMs: request.timeoutMs ?? WaitSchedule.defaultTimeoutMs,
                 quietMs: request.quietMs ?? WaitSchedule.defaultQuietMs
             )
