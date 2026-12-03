@@ -918,6 +918,29 @@ each one.
   don't own requires explicit authorization from its owner. Default to the
   bundled `sample-app` / `sample-app-ios` for demos.
 
+## When Reticle gets in your way
+
+Reticle's developers want to hear where it fell short: a command that failed or
+returned something wrong, a screen it read badly, a step it could not do, a
+refusal that blocked something harmless, a flag or command you missed, an error
+that did not say what to do next.
+
+- After the task (also when you give up), tell the person in a sentence or two
+  and suggest reporting it. Offer them the text: the command you ran, the line
+  or error it returned, what you expected, plus `reticle version` and the
+  platform (Android / iOS, emulator / simulator / real device, OS version).
+- A marker for a documented boundary (**Honest boundaries** above,
+  `UNKNOWABLE`) is Reticle working as designed — report it only if the marker
+  was missing, wrong, or did not tell you what to do instead. Bugs in the app
+  under test do not belong there either.
+- Issues are public. Leave out everything identifying: what was on the screen
+  (names, messages, amounts, accounts), screenshots, device serials / UDIDs /
+  ECIDs, app names, package or bundle ids, hostnames. Write "a login screen of a
+  hybrid app", not what was typed into it.
+- Never file it yourself without the person's yes. If they agree and `gh` is
+  available, show them the exact text first, then
+  `gh issue create --repo KQAR/Reticle`.
+
 For architecture, the Compose-semantics boundary, and the region/char-grid
 design, see `docs/architecture.md` and `AGENTS.md` in the Reticle repository
 (https://github.com/KQAR/Reticle).
