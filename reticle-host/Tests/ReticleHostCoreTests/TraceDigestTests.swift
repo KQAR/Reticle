@@ -195,4 +195,49 @@ struct TraceDigestTests {
             _ = try TraceDigest.entries(at: root)
         }
     }
+
+    // MARK: - the delta every `act` prints
+
+    private func actTrace(_ root: URL, _ name: String, afterDelayMs: Int) -> [String: Any] {
+        ["path": root.appendingPathComponent(name).path, "afterSnapshot": "after.snapshot.json",
+         "afterDelayMs": afterDelayMs]
+    }
+
+    /// An empty diff printed by the acting command must keep the two-finding
+    /// wording `trace log` uses — "no change" alone reads as a miss.
+    @Test func actDeltaKeepsTheEmptyDiffAsTwoFindings() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        try writeTrace(in: root, name: "1-tap")
+
+        let lines = try #require(actDeltaLines(actTrace(root, "1-tap", afterDelayMs: 250)))
+
+        #expect(lines[0] == "delta: 0 change(s), after-state read 250ms after the gesture"
+            + " (a slower transition is not in it yet)")
+        #expect(lines[1].contains("usually the gesture hit nothing, but an app can also answer out of tree"))
+        #expect(!lines.contains { $0.contains("whole after-screen") })
+    }
+
+    /// A delta cut for space says what was cut AND where the whole after-screen is,
+    /// so a large change is one command away instead of silently partial.
+    @Test func actDeltaPointsAtTheWholeScreenWhenCut() async throws {
+        let root = try temporaryRoot()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let diff: [[String: Any]] = (0..<10).map {
+            ["ref": "r\($0)", "field": "present", "before": "false", "after": "true"]
+        }
+        try writeTrace(in: root, name: "1-tap", diff: diff)
+
+        let lines = try #require(actDeltaLines(actTrace(root, "1-tap", afterDelayMs: 0), maxChanges: 3))
+
+        #expect(lines[0] == "delta: 10 change(s), after-state read when --verify's poll returned")
+        #expect(lines[1] == "  + r0")
+        #expect(lines.contains("  …7 more (present 7)"))
+        #expect(lines.last == "  whole after-screen: reticle ui compact "
+            + root.appendingPathComponent("1-tap/after.snapshot.json").path)
+    }
+
+    @Test func actDeltaIsAbsentWithoutAReadableTrace() {
+        #expect(actDeltaLines(["path": "/nonexistent/reticle-trace"]) == nil)
+    }
 }

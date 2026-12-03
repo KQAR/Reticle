@@ -215,7 +215,22 @@ enum TraceDigest {
         if let target = entry.targetDescription { head.append("→\(target)") }
         for param in entry.params { head.append(renderParam(param)) }
         var lines = [head.joined(separator: "  ")]
+        lines.append(contentsOf: changeLines(entry, maxChanges: maxChanges).map { "    " + $0 })
 
+        var artifacts = ["\(entry.directory.lastPathComponent)/"]
+        if entry.snapshotCount > 0 { artifacts.append("\(entry.snapshotCount) snapshot\(entry.snapshotCount == 1 ? "" : "s")") }
+        if entry.screenshotCount > 0 { artifacts.append("\(entry.screenshotCount) screenshot\(entry.screenshotCount == 1 ? "" : "s")") }
+        lines.append("    evidence " + artifacts.joined(separator: ", "))
+        lines.append("")
+        return lines
+    }
+
+    /// One action's evidence lines, unindented: the toast, the ranked changes (or
+    /// the empty-diff line), what was cut for space, what the manifest already
+    /// dropped. Shared by `trace log` and the delta every `act` prints, so the two
+    /// can never word the same evidence differently.
+    static func changeLines(_ entry: Entry, maxChanges: Int) -> [String] {
+        var lines: [String] = []
         // Above the diff, because when an action is answered by a toast the toast
         // IS the answer — and it is the one piece of evidence a reader chasing an
         // empty diff would otherwise go to logcat for.
@@ -226,8 +241,8 @@ enum TraceDigest {
             // it were the message would be the wrong claim in the loudest place.
             let isText = (entry.toastKind ?? "text") == "text"
             var line = isText
-                ? "    ! transient message shown: \(quoted(toast))"
-                : "    ! transient toast raised [\(entry.toastKind ?? "?")] — \(toast)"
+                ? "! transient message shown: \(quoted(toast))"
+                : "! transient toast raised [\(entry.toastKind ?? "?")] — \(toast)"
             if let count = entry.toastCount, count > 1 { line += " (+\(count - 1) more)" }
             lines.append(line)
         }
@@ -246,27 +261,22 @@ enum TraceDigest {
             // first.
             lines.append(
                 entry.toast == nil
-                    ? "    (no observable change between before and after — usually the gesture hit"
+                    ? "(no observable change between before and after — usually the gesture hit"
                         + " nothing, but an app can also answer out of tree or purely over the network)"
-                    : "    (no other observable change between before and after)"
+                    : "(no other observable change between before and after)"
             )
         }
         for change in shown {
-            lines.append("    " + renderChange(change))
+            lines.append(renderChange(change))
         }
         let hidden = entry.realChanges.count - shown.count
         if hidden > 0 {
-            lines.append("    …\(hidden) more (\(fieldCounts(entry.realChanges.dropFirst(shown.count))))")
+            lines.append("…\(hidden) more (\(fieldCounts(entry.realChanges.dropFirst(shown.count))))")
         }
         if let truncation = entry.manifestTruncation {
-            lines.append("    ! \(truncation)")
+            lines.append("! \(truncation)")
         }
 
-        var artifacts = ["\(entry.directory.lastPathComponent)/"]
-        if entry.snapshotCount > 0 { artifacts.append("\(entry.snapshotCount) snapshot\(entry.snapshotCount == 1 ? "" : "s")") }
-        if entry.screenshotCount > 0 { artifacts.append("\(entry.screenshotCount) screenshot\(entry.screenshotCount == 1 ? "" : "s")") }
-        lines.append("    evidence " + artifacts.joined(separator: ", "))
-        lines.append("")
         return lines
     }
 

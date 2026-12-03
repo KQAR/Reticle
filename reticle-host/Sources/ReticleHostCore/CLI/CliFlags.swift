@@ -36,7 +36,7 @@ enum CliFlags {
     /// accepts on top of a selector: settle policy, verification, tracing.
     private static let actCommon: Set<String> = [
         "package", "no-toast-probe", "settle", "no-settle", "settle-timeout",
-        "verify", "verify-timeout", "trace-output", "trace-delay",
+        "verify", "verify-timeout", "trace-output", "trace-delay", "no-delta",
     ]
 
     /// The table. `nil` from `accepted` means "not validated", not "accepts nothing".
@@ -99,7 +99,7 @@ enum CliFlags {
                 "for", "gone", "idle", "text", "timeout", "quiet-for", "strict",
             ]
         case "batch":
-            return ["package", "file", "trace-output", "trace-delay"]
+            return ["package", "file", "trace-output", "trace-delay", "no-delta"]
         default:
             return nil
         }

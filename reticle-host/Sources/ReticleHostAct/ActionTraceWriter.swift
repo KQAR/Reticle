@@ -127,6 +127,10 @@ public struct ActionTraceWriter {
             "beforeSnapshot": beforeSnapshot,
             "afterSnapshot": afterSnapshot,
             "manifest": "trace.json",
+            // How long after the gesture the after-state was read. The delta the
+            // CLI prints is only as late as this: a transition slower than it is
+            // not in the diff yet, and the reader must be told so.
+            "afterDelayMs": settleMs,
         ]
         if let beforeScreenshot { out["beforeScreenshot"] = beforeScreenshot }
         if let afterScreenshot { out["afterScreenshot"] = afterScreenshot }
