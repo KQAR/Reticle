@@ -70,8 +70,12 @@ if [ -d "$SPM_DIR/checkouts" ]; then
   cp -R "$SPM_DIR" "$CLONED_SPM"
   echo "reusing SwiftPM checkouts from $SPM_DIR (copy: $CLONED_SPM)"
 fi
-xcodebuild -project "$ROOT/sample-app-ios/xcode/SampleAppIOS.xcodeproj" -scheme SampleApp \
-  -destination "platform=iOS,id=$DEV_UDID" -derivedDataPath "$DD" -allowProvisioningUpdates \
+# project.yml declares only the SampleAppUITests scheme (its build action builds
+# SampleApp); a `SampleApp` scheme exists only where Xcode's UI auto-created one.
+# Device registration lets a team whose profile lacks this phone add it.
+xcodebuild -project "$ROOT/sample-app-ios/xcode/SampleAppIOS.xcodeproj" -scheme SampleAppUITests \
+  -destination "platform=iOS,id=$DEV_UDID" -derivedDataPath "$DD" \
+  -allowProvisioningUpdates -allowProvisioningDeviceRegistration \
   ${CLONED_SPM:+-clonedSourcePackagesDirPath "$CLONED_SPM"} \
   DEVELOPMENT_TEAM="$TEAM" PRODUCT_BUNDLE_IDENTIFIER="$BUNDLE" build >/dev/null
 APP="$DD/Build/Products/Debug-iphoneos/SampleApp.app"
