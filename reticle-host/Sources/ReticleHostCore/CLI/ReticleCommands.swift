@@ -355,7 +355,7 @@ private func printWait(_ r: [String: Any], outcome: String) {
     }
 }
 
-private func intOf(_ value: Any?) -> Int? {
+func intOf(_ value: Any?) -> Int? {
     switch value {
     case let int as Int: return int
     case let num as NSNumber: return num.intValue

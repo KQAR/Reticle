@@ -65,6 +65,8 @@ enum CliFlags {
                 return renderFlags.union(["semantics"])
             case "compact", "outline", "node", "regions", "style", "coverage":
                 return renderFlags
+            case "read-list":
+                return ["package", "container", "direction", "max-pages", "continuation"]
             default: return nil
             }
         case "act":
@@ -166,7 +168,7 @@ enum CliFlags {
         "app": ["launch", "inject"],
         "mutate": [""],
         "debug": ["logs", "logcat"],
-        "ui": ["report", "screenshot", "tree", "compact", "outline", "node", "regions", "style", "coverage"],
+        "ui": ["report", "screenshot", "tree", "compact", "outline", "node", "regions", "style", "coverage", "read-list"],
         "act": ["tap", "type", "swipe", "drag", "scroll-to", "wheel", "wait", "batch", "activate", "hide-keyboard"],
     ]
 }

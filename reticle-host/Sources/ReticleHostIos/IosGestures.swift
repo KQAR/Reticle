@@ -266,6 +266,18 @@ extension IosHelperClient {
                     + "selects one, and `ui regions` reports each column's current value; for a value "
                     + "that is off screen, swipe the column and re-read that region."
             )
+        case "read-list":
+            // The same touch surface `scroll-to` drags with, and the same loop
+            // Android runs: one implementation of the read, two input paths.
+            let surface = try await IosTouchSurface.resolve(simUdid: simUdid, bundleId: pkg, gesture: "read-list")
+            return try await ReadList(
+                fetch: { try await self.fetchSnapshot(pkg) },
+                drag: { from, to, durationMs, screen in
+                    try await surface.swipe(from: (from.x, from.y), to: (to.x, to.y),
+                                            screen: (screen.width, screen.height), durationMs: Double(durationMs))
+                },
+                via: surface.describe
+            ).run(params)
         case "scroll-to", "scrollTo":
             // The gesture a device needed most: a lazy list's unrealized row has no
             // node until something scrolls it into view, and activation cannot scroll.

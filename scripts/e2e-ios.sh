@@ -549,6 +549,24 @@ sleep 1
 "$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/list-40"
 "$HOST" --target ios ui compact "$TMP/list-40/snapshot.json" | grep -q "Picked row 40" \
   || { echo "FAIL: the point scroll-to reported was not usable by the next tap"; exit 1; }
+# `ui read-list` reads the WHOLE list rather than reaching one row: the same drag
+# as scroll-to, each screen settled, adjacent screens joined on text AND a single
+# consistent shift (a recycler reuses its row views, so identity says nothing).
+# The list is mid-way down here (scroll-to left it near row 40). The absent-row
+# check drags it to the end, so it runs after this block. No --container: the List's scroll view is the
+# only scroller, and the auto-pick is what an agent would rely on.
+"$HOST" --target ios --serial "$UDID" ui read-list --package "$LINKED_ID" --json > "$TMP/rl-mid.json"
+python3 scripts/check_read_list.py mid-down "$TMP/rl-mid.json" || exit 1
+"$HOST" --target ios --serial "$UDID" ui read-list --package "$LINKED_ID" --direction up --json > "$TMP/rl-up.json"
+python3 scripts/check_read_list.py up "$TMP/rl-up.json" || exit 1
+# From the top: a budget stop is PARTIAL with a continuation, and the continuation
+# picks up with no line repeated or lost — together exactly Row 0..Row 59.
+"$HOST" --target ios --serial "$UDID" ui read-list --package "$LINKED_ID" --max-pages 2 --json > "$TMP/rl-p1.json"
+RL_TOKEN="$(python3 scripts/check_read_list.py partial "$TMP/rl-p1.json")" || exit 1
+"$HOST" --target ios --serial "$UDID" ui read-list --package "$LINKED_ID" --continuation "$RL_TOKEN" --json > "$TMP/rl-p2.json"
+python3 scripts/check_read_list.py whole "$TMP/rl-p1.json" "$TMP/rl-p2.json" || exit 1
+"$HOST" --target ios --serial "$UDID" ui read-list --package "$LINKED_ID" | head -3
+
 # A selector nothing in the list can satisfy must fail LOUDLY, saying the
 # container ran out of travel rather than implying it might still appear.
 NOPE="$("$HOST" --target ios --serial "$UDID" act scroll-to --package "$LINKED_ID" --test-id list.item999 2>&1 || true)"
