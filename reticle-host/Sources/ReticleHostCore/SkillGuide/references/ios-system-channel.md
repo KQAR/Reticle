@@ -35,8 +35,12 @@ reticle --target ios system status --serial <udid>   # ready / unavailable missi
 ```
 
 The first host command starts a resident session for the device (tunnel, display
-stream and HID connections kept open), so the HID part of a later tap is ~50 ms; a
-tree read is still ~1.7–2.4 s, so a tap with its before/after reads is ~4–5 s. The session
+stream, HID connections and an accessibility subscription kept open), so the HID part
+of a later tap is ~50 ms and a tree read is ~0.05–0.7 s, walked element by element.
+The second read of a new session waits ~2 s for the device to settle, and a read the
+walk cannot finish falls back to the old ~2 s read: the first line says which one
+answered (`read=walk` / `read=fresh (walk failed: …)`). An element of another process
+(a home-screen widget) has no frame and lists `frame` as unreadable. The session
 ends after 2 minutes idle, on any error (the next command starts a new one), or on
 `system stop`. A from-source CLI needs `cargo` to build
 `reticle-device`; without it, use `--via runner`.

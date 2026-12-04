@@ -96,11 +96,18 @@ public struct IosHostSystemChannel: Sendable {
             )
         }
         let buttons = before.frontButtons()
-        guard let hit = buttons.first(where: { $0.label == label }), let frame = hit.frame else {
+        guard let hit = buttons.first(where: { $0.label == label }) else {
             return SystemActionResult(
                 dispatched: false, targetProcess: Self.springboard, via: via,
                 refusal: "no control with that label is on the system layer right now",
                 available: buttons.compactMap(\.label)
+            )
+        }
+        guard let frame = hit.frame else {
+            return SystemActionResult(
+                dispatched: false, targetProcess: Self.springboard, via: via,
+                refusal: hit.pid.map { "that control belongs to another process (pid \($0)), whose frames are not screen coordinates" }
+                    ?? "that control has no frame"
             )
         }
         return try tap(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2, before: before, via: via)
@@ -251,6 +258,11 @@ struct HostAXTree {
     struct App { let id: String; let pid: Int?; let bundleId: String? }
     struct Element {
         var children: [String] = []
+        /// Set when the element belongs to another process than the application
+        /// it was read under (a widget). Its frame is then that process's own,
+        /// not the screen's (measured: a home-screen widget's elements at
+        /// [0, 0, 174, 174]), so it is withheld rather than offered as a target.
+        var pid: Int?
         var elementType: Int?
         var label: String?
         var value: String?
@@ -262,6 +274,8 @@ struct HostAXTree {
 
     var apps: [App]
     var nodes: [String: Element]
+    /// `walk`, or `fresh (walk failed: …)`: how `reticle-device` read it.
+    var via: String?
 
     static func decode(_ obj: [String: Any]) throws -> HostAXTree {
         let apps = (obj["apps"] as? [[String: Any]] ?? []).compactMap { a -> App? in
@@ -281,13 +295,20 @@ struct HostAXTree {
                 e.frame = Rect(x: f[0], y: f[1], width: f[2], height: f[3])
             }
             e.enabled = raw["enabled"] as? Bool ?? true
+            e.pid = raw["pid"] as? Int
+            if e.pid != nil { e.frame = nil }
             nodes[id] = e
         }
         guard apps.contains(where: { nodes[$0.id] != nil }) else {
             throw HelperError("the device's accessibility tree named no application")
         }
-        return HostAXTree(apps: apps, nodes: nodes)
+        var via = obj["via"] as? String
+        if let why = obj["walkFailed"] as? String { via = "\(via ?? "fresh") (walk failed: \(why))" }
+        return HostAXTree(apps: apps, nodes: nodes, via: via)
     }
+
+    /// Why an element of another process has no frame (see `Element.pid`).
+    static let foreignFrame = "frame-is-another-process-own-not-the-screen"
 
     /// XCUIElementType.icon: what a home screen is made of.
     static let iconType = 44
@@ -359,7 +380,7 @@ struct HostAXTree {
     func overlay() -> SystemObservation {
         guard overlayIsUp else {
             return SystemObservation(overlayPresent: false, sourceChannel: IosHostSystemChannel.channelName,
-                                     targetProcess: IosHostSystemChannel.springboard)
+                                     targetProcess: IosHostSystemChannel.springboard, readVia: via)
         }
         return observation()
     }
@@ -400,6 +421,8 @@ struct HostAXTree {
         }
         for (id, e) in elements {
             guard let ref = refs[id] else { continue }
+            var unreadable = gaps
+            if e.pid != nil { unreadable["frame"] = Self.foreignFrame }
             nodes[ref] = SystemNode(
                 ref: ref,
                 parentRef: parent[ref],
@@ -412,7 +435,7 @@ struct HostAXTree {
                 frame: e.frame,
                 isEnabled: e.enabled,
                 isHittable: false,
-                unreadable: gaps
+                unreadable: unreadable
             )
         }
         return SystemObservation(
@@ -420,7 +443,8 @@ struct HostAXTree {
             nodes: nodes,
             overlayPresent: true,
             sourceChannel: IosHostSystemChannel.channelName,
-            targetProcess: frontBundle
+            targetProcess: frontBundle,
+            readVia: via
         )
     }
 

@@ -220,15 +220,6 @@ using system-pipeline HID.
   tightens single-capture consistency.
 - **Typed schema for the remaining event families** — S. `network.*` payloads are
   schema'd and pinned from both languages; action/runtime payloads are not.
-- **System-channel tree by walk** — M. Keep a remoteAX subscription in
-  `reticle-device`'s resident session and answer `tree` with a request/answer walk
-  on it instead of a new subscription per read: measured 0.07–0.3 s against
-  1.8–2.7 s, and a `system tap` reads twice. The design has to handle what the
-  spike did not: answers carry no request id, so one request at a time and a
-  timed-out request ends the session; the home screen answers no frontmost-app
-  request (use SpringBoard's root); elements of another process (the keyboard,
-  widgets) have their own pid; and the pid→bundle lookup (~0.3 s per read) wants
-  caching per pid. See *Investigated and dropped* for why not the pushes.
 - **Rule matcher predicates for headers/body** — S, *on demand only*. Add when a
   concrete case appears, not before.
 
@@ -432,7 +423,8 @@ subscription, a breadth-first walk (type 4 for the frontmost app, then type 5 wi
 the children, frame, label, identifier, value, type and traits attributes, one
 request at a time, ~8 ms each) read a tree identical to a fresh `tree` read in
 72–300 ms on a settings page, a system alert and the home screen, against
-1.8–2.7 s for the fresh read. It is listed under *Phase remainders*. The
+1.8–2.7 s for the fresh read. That walk is now how `reticle-device tree` reads
+(the traversal-cost row in `docs/boundaries.md` has its measurements). The
 experiment's code is on the `spike/remoteax-pushed-tree` branch.
 
 **L2 agent-assisted CA trust / pinning neutralization** — rejected; see the capture

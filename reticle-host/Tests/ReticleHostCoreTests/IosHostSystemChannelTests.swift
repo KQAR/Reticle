@@ -147,6 +147,38 @@ struct IosHostSystemChannelTests {
         #expect(r.landed == "none")
     }
 
+    /// Which read answered is carried through to the observation, with why the
+    /// walk did not when the slower path did.
+    @Test func theReadPathIsReported() throws {
+        let app: [String: Any] = ["id": "1", "pid": 42, "bundleId": "com.apple.springboard"]
+        let nodes: [String: Any] = ["1": node(1, children: ["2"], frame: [0, 0, 428, 926]), "2": node(9, "OK")]
+        let walked = try HostAXTree.decode(["apps": [app], "nodes": nodes, "via": "walk"])
+        #expect(walked.overlay().readVia == "walk")
+        let fresh = try HostAXTree.decode(["apps": [app], "nodes": nodes, "via": "fresh",
+                                           "walkFailed": "no answer to request type 4 within 2000 ms"])
+        #expect(fresh.overlay().readVia == "fresh (walk failed: no answer to request type 4 within 2000 ms)")
+        // The runner channel has no such distinction; the field stays empty.
+        #expect(SystemObservation(overlayPresent: false).readVia == nil)
+    }
+
+    /// A home-screen widget's elements belong to the widget's process and come
+    /// with frames in that process's own space (measured: [0, 0, 174, 174] for a
+    /// widget at the top of the Today view). They are kept, named as foreign,
+    /// and their frame is declared unreadable instead of offered as a target.
+    @Test func anElementOfAnotherProcessHasNoScreenFrame() throws {
+        var widget = node(9, "Photos", frame: [0, 0, 174, 174])
+        widget["pid"] = 77
+        let t = try tree(bundle: "com.apple.springboard",
+                         root: node(1, children: ["2"], frame: [0, 0, 428, 926]),
+                         ["2": widget])
+        #expect(t.nodes["2"]?.frame == nil)
+        let obs = t.overlay()
+        #expect(obs.nodes["s2"]?.label == "Photos")
+        #expect(obs.nodes["s2"]?.frame == nil)
+        #expect(obs.nodes["s2"]?.unreadable["frame"] == HostAXTree.foreignFrame)
+        #expect(obs.nodes["s1"]?.unreadable["frame"] == nil)
+    }
+
     @Test func aTreeThatNamesNoApplicationIsAnError() {
         #expect(throws: HelperError.self) {
             try HostAXTree.decode(["apps": [], "nodes": [:] as [String: Any]])

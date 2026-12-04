@@ -148,6 +148,7 @@ enum ReticleSystemCommands {
     static func render(_ obs: SystemObservation, args: Args) {
         var head = "channel=\(obs.sourceChannel)"
         if let p = obs.targetProcess { head += " process=\(p)" }
+        if let via = obs.readVia { head += " read=\(via)" }
         if obs.runnerRestarted {
             // Starting or restarting the runner took the foreground from whatever
             // was there — observable interference the caller would otherwise
