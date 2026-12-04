@@ -177,6 +177,12 @@ swipe、drag、`scroll-to` 都在进程内合成（把 `UITouch` 放进 app 自�
   补完 thin-client 边界，也让"单次捕获一致性"更紧。
 - **其余事件族的 typed schema** — S。`network.*` 已有 schema 且两侧钉住，action/runtime
   的 payload 还没有。
+- **系统通道用 walk 读树** — M。在 `reticle-device` 的常驻会话里保持一个 remoteAX
+  订阅，`tree` 改为在它上面做请求/应答 walk，而不是每次读都新开订阅：实测 0.07–0.3 s 对
+  1.8–2.7 s，而一次 `system tap` 要读两次。设计上要处理 spike 没处理的：应答不带请求 id，
+  只能一次一个请求，一个请求超时就要结束会话；主屏幕不回应前台 App 请求（改用 SpringBoard
+  的根）；其他进程的元素（键盘、小组件）有自己的 pid；pid→bundle 查询（每次读约 0.3 s）
+  要按 pid 缓存。为什么不用推送见*调研过并放弃*。
 - **规则的 header/body 匹配谓词** — S，**按需再做**。等出现真实用例，不提前建。
 
 ### 7. 安全证据线 — 各 M，尚未开工
@@ -318,6 +324,19 @@ Loom 的，存储与归一化是 Reticle 的。
 `appears` 唯一可靠的定义是"此刻发出的一次点击会落在这里"，那需要主干层的可见性统一，不是
 一层轮询。已落地的 `tap --settle` 是这件事诚实的窄切片：与 tap 同一条解析路径、只看位置，
 并且它明说这一点——扫描记录里就有"仅位置稳定不够"的实测案例。
+
+**用手机主动推送的树来读系统树** —— 实测后放弃（2026-12-03，iPhone 13 Pro Max /
+iOS 27.0.1，USB）。Pinky（Apache-2.0，作设计参考）记录过：打开 `clientNeedsAccessibility`
+后，手机会在每次界面变化后推送整棵可见树，所以常驻订阅可以直接用缓存回答 `system tree`。
+这台手机上并非如此：十几次界面变化（进出设置子页、系统弹窗出现和关闭、主屏幕自己变化），
+订阅最长保持 30 s，收到的推送只有每次订阅建立时那两份。按 Xcode 的做法给 `hostAPIVersion`
+回 7（Reticle 只回一个空 ack）、先调 `deviceAPIVersion`、压缩能力设为 2、每次变化后发前台
+App 请求（type 4）、对每个元素做一遍 type 5 walk，都没有改变这一点。所以缓存树在实测的 6 次
+读取里有 5 次是过时的，而且不会有任何提示。同一个实验找到的是另一条便宜路径：在已打开的订阅上
+做广度优先 walk（type 4 取前台 App，再逐个元素发 type 5，取 children、frame、label、
+identifier、value、type、traits 属性，一次一个请求，每个约 8 ms），在设置页、系统弹窗和主屏幕
+上读到的树与一次全新的 `tree` 读取完全一致，耗时 72–300 ms，全新读取是 1.8–2.7 s。已列入
+*阶段遗留*。实验代码在 `spike/remoteax-pushed-tree` 分支。
 
 **L2 agent 协助的 CA 信任 / pinning 中和** —— 已否决，见上面的抓包代理决策。
 
