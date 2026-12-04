@@ -126,6 +126,7 @@ still run there, and the host sends them WITHOUT any envelope key (`verify*`,
 | `ping` | — | `{ "pong": true, "version": "<cli version>" }` |
 | `decodeSnapshot` | `snapshot` (path) | `{ "nodeCount", "rootRef" }` — decodes a snapshot file with no device. CI's smoke for kotlinx-serialization under native-image; the host never calls it |
 | `listDevices` | — | `{ "devices": [ { "serial", "state" }, ... ] }` |
+| `deviceFacts` | `serial?`, `props` (system property names) | `{ "props": { "<name>": "<value or empty>" }, "httpProxy": "<raw global http_proxy>", "connectivity": "<raw dumpsys connectivity lines: the active default network, and every network agent whose link properties carry an HttpProxy>" }` — raw readings for `doctor`; the host interprets them |
 | `status` | `package?` | `{ "devices": [...], ["package", "running", "pid", "runtime"] }` — `runtime` ∈ `healthy`/`conflict`/`unreachable`/`unresponsive`/`foreign` |
 | `inject` | `package` (req), `payloadDex?`, `restartUnderDebugger?` (mark the app as being debugged so AMS relaxes the input-dispatch ANR during the JDWP suspension — **force-stops and relaunches the target**, so it is opt-in) | `{ "pid", "packageName", "port", "agentVersion", "reportedPort" }` |
 | `launch` | `package` (req) | `{ "pid", "packageName", "port", "agentVersion" }` — monkey-launches a LINKED app and waits for its runtime |

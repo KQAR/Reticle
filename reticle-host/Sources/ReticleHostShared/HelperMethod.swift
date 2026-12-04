@@ -24,6 +24,8 @@ public enum HelperMethod: String, CaseIterable, Sendable {
     /// CI-only native-image smoke; the host never calls it.
     case decodeSnapshot
     case listDevices
+    /// Raw props + proxy readings for `doctor`; interpreted by `AndroidDeviceCheckup`.
+    case deviceFacts
     case status
     case inject
     case launch

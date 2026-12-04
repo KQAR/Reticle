@@ -17,10 +17,22 @@ func cmdDoctor(_ backend: HostBackend, _ args: Args) async throws {
     // recordings on a phone, and an Android doctor should not shell out to xcrun.
     let attachments = platformTarget(args) == "ios"
         ? await IosXCTestAttachments.scan(serial: serialOption(args)) : []
+    // Online Android devices only (an offline/unauthorized one answers no shell).
+    // A probe that fails costs its device a checkup, never the doctor run.
+    var checkups: [String: AndroidDeviceCheckup] = [:]
+    if let android = backend as? AndroidBackend {
+        for d in devices where d.state == "device" {
+            checkups[d.serial] = try? android.deviceCheckup(serial: d.serial)
+        }
+    }
     if JsonEnvelope.enabled(args) {
         var data: [String: Any] = [
             "helper": ["pong": true, "version": ping.version],
-            "devices": devices.map(\.jsonObject),
+            "devices": devices.map { d -> [String: Any] in
+                var o = d.jsonObject
+                if let c = checkups[d.serial] { o["checkup"] = c.jsonObject }
+                return o
+            },
         ]
         if platformTarget(args) == "ios" {
             data["xctestAttachments"] = attachments.map { f -> [String: Any] in
@@ -35,7 +47,15 @@ func cmdDoctor(_ backend: HostBackend, _ args: Args) async throws {
     }
     print("helper: ok (cli version \(ping.version))")
     if devices.isEmpty { print("devices: none") }
-    for d in devices { print("  \(d.serial)  [\(d.state)]") }
+    for d in devices {
+        print("  \(d.serial)  [\(d.state)]")
+        guard let c = checkups[d.serial] else { continue }
+        print("    \(c.summary)")
+        for f in c.findings {
+            print("    \(f.kind == "unchecked" ? "?" : "!") \(f.id): \(f.evidence)")
+            print("      fix: \(f.fix)")
+        }
+    }
     let advice = attachments.flatMap(IosXCTestAttachments.advice)
     if !advice.isEmpty {
         print("real devices:")

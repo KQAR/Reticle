@@ -178,6 +178,17 @@ final class AndroidBackend: HostBackend {
         _ = try transport.call(.proxyClear, params)
     }
 
+    /// `doctor`'s read-only checkup of one online device. Android-only for the same
+    /// reason as the proxy calls above.
+    func deviceCheckup(serial: String) throws -> AndroidDeviceCheckup {
+        let r = try transport.call(.deviceFacts, ["serial": serial, "props": AndroidDeviceCheckup.props])
+        return AndroidDeviceCheckup(
+            props: r["props"] as? [String: String] ?? [:],
+            httpProxy: r["httpProxy"] as? String ?? "",
+            connectivity: r["connectivity"] as? String ?? ""
+        )
+    }
+
     /// Pushes a DER CA to the device and opens Settings for the user to confirm.
     /// Android 11+ has no silent path, which is why the result is a started intent
     /// and a message rather than "installed".

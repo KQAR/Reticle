@@ -17,7 +17,10 @@ public enum ReticleCLI {
     \(usage)
 
       doctor                  adb + device readiness (flags offline/unauthorized);
-                              --target ios: leftover XCTest recordings on real devices
+                              per online Android device: model/OS/ROM and vendor
+                              findings with that ROM's repair (device proxies, MIUI/
+                              HyperOS input switch); --target ios: leftover XCTest
+                              recordings on real devices
       devices                 list attached devices
       status                  runtime health + identity for one package
       app launch|inject       start a linked app, or load the runtime into a
