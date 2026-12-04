@@ -53,6 +53,13 @@ public struct SystemObservation: Codable, Sendable, Equatable {
     /// test — a caller that does not know it happened will attribute it to the app.
     public var runnerRestarted: Bool
 
+    /// How the host channel read this tree: `walk` (asked element by element on
+    /// a held remoteAX subscription) or `fresh` (the dumps a new subscription is
+    /// pushed), with why the walk did not answer — `fresh` is the slower,
+    /// older path, and a caller timing reads should know which one it got.
+    /// Nil on the runner channel.
+    public var readVia: String?
+
     public init(
         rootRef: String? = nil,
         nodes: [String: SystemNode] = [:],
@@ -60,7 +67,8 @@ public struct SystemObservation: Codable, Sendable, Equatable {
         truncation: SystemTruncation? = nil,
         sourceChannel: String = SystemObservation.channelName,
         targetProcess: String? = nil,
-        runnerRestarted: Bool = false
+        runnerRestarted: Bool = false,
+        readVia: String? = nil
     ) {
         self.rootRef = rootRef
         self.nodes = nodes
@@ -69,6 +77,7 @@ public struct SystemObservation: Codable, Sendable, Equatable {
         self.sourceChannel = sourceChannel
         self.targetProcess = targetProcess
         self.runnerRestarted = runnerRestarted
+        self.readVia = readVia
     }
 
     public static let channelName = "system-runner"

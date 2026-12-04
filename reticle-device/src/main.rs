@@ -4,7 +4,7 @@
 //! `{"ok":false,"error":…}`):
 //!
 //!   reticle-device <udid> probe
-//!   reticle-device <udid> tree [wait_ms] [linger_ms]
+//!   reticle-device <udid> tree [fresh]         `fresh` skips the walk (see `tree`)
 //!   reticle-device <udid> tap <x> <y>          normalized 0..=65535
 //!   reticle-device <udid> home
 //!   reticle-device <udid> launch <bundle-id>   foregrounds without restarting
@@ -15,9 +15,11 @@
 //!
 //! The first call starts a RESIDENT session for that device (`serve`, detached)
 //! and every later call is forwarded to it over a unix socket. The session holds
-//! the tunnel, the display media stream and both HID connections. Then a tap is
-//! one report on a connection backboardd already opened, rather than a new
-//! connection that creates five virtual HID services and has to wait for them.
+//! the tunnel, the display media stream, both HID connections and the remoteAX
+//! subscription `tree` walks on. Then a tap is one report on a connection
+//! backboardd already opened, rather than a new connection that creates five
+//! virtual HID services and has to wait for them, and a tree is a walk of
+//! requests rather than a new subscription's dumps.
 //! The session exits after IDLE without a request, or on the first error. The
 //! next call then starts a fresh one. `RETICLE_DEVICE_ONESHOT=1` skips it and
 //! opens a tunnel per call.
@@ -45,6 +47,7 @@ use idevice::{
     usbmuxd::{UsbmuxdAddr, UsbmuxdConnection},
 };
 use serde_json::{Value as Json, json};
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
@@ -65,6 +68,9 @@ const HOLD_TAP: Duration = Duration::from_millis(50);
 /// One request's bound, and how long a resident session waits for the next one.
 const CALL: Duration = Duration::from_secs(60);
 const IDLE: Duration = Duration::from_secs(120);
+
+const SPRINGBOARD: &str = "com.apple.springboard";
+const SPRINGBOARD_EXE: &str = "/SpringBoard.app/SpringBoard";
 
 #[tokio::main]
 async fn main() {
@@ -115,17 +121,13 @@ async fn dispatch(args: &[String]) -> R<Json> {
 
 async fn one_shot(udid: &str, request: &[String]) -> R<Json> {
     tokio::time::timeout(CALL, async {
-        let mut s = Session { d: connect(udid).await?, stream: None, touch: None, buttons: None, log: tap_log_path(udid) };
+        let mut s = Session::new(connect(udid).await?, udid);
         let out = s.run(request).await;
         // A one-shot connection must outlive its last report, or the report is lost.
         if s.touch.is_some() || s.buttons.is_some() {
             tokio::time::sleep(HOLD).await;
         }
-        s.touch = None;
-        s.buttons = None;
-        if let Some(stream) = s.stream.take() {
-            stream.stop().await;
-        }
+        s.close().await;
         out
     })
     .await
@@ -201,7 +203,7 @@ async fn serve(udid: &str) -> R<()> {
         return Ok(()); // another session already owns this device
     }
     let _ = std::fs::remove_file(&path);
-    let mut s = Session { d: connect(udid).await?, stream: None, touch: None, buttons: None, log: tap_log_path(udid) };
+    let mut s = Session::new(connect(udid).await?, udid);
     // Open both HID connections up front, so no request pays OPEN.
     s.touch().await?;
     s.buttons().await?;
@@ -240,11 +242,7 @@ async fn serve(udid: &str) -> R<()> {
     }
     .await;
     let _ = std::fs::remove_file(&path);
-    s.touch = None;
-    s.buttons = None;
-    if let Some(stream) = s.stream.take() {
-        stream.stop().await;
-    }
+    s.close().await;
     result
 }
 
@@ -268,16 +266,78 @@ async fn connect(udid: &str) -> R<Device> {
     Ok(Device { adapter, rsd })
 }
 
-/// One tunnel and whatever HID connections have been opened on it.
+/// One tunnel and whatever connections have been opened on it.
 struct Session {
     d: Device,
     stream: Option<MediaStream>,
     touch: Option<UniversalHidServiceClient<Box<dyn ReadWrite>>>,
     buttons: Option<IndigoHidClient<Box<dyn ReadWrite>>>,
     log: PathBuf,
+    /// The remoteAX subscription `tree` walks on, kept for the next read.
+    ax: Option<ax::Subscription>,
+    /// Bundle id by pid, as `bundle_ids` found it. A pid is not reused while a
+    /// session lives (iOS hands them out in increasing order and a session ends
+    /// after `IDLE`), and a relaunched app gets a new pid, so an entry is never
+    /// stale; an app that could not be identified is not cached, so a later
+    /// read tries again.
+    owners: HashMap<u64, String>,
 }
 
 impl Session {
+    fn new(d: Device, udid: &str) -> Session {
+        Session { d, stream: None, touch: None, buttons: None, log: tap_log_path(udid), ax: None, owners: HashMap::new() }
+    }
+
+    async fn close(&mut self) {
+        self.touch = None;
+        self.buttons = None;
+        if let Some(sub) = self.ax.take() {
+            sub.close().await;
+        }
+        if let Some(stream) = self.stream.take() {
+            stream.stop().await;
+        }
+    }
+
+    /// The tree, walked on the held subscription (one is opened when there is
+    /// none). Answers `Err` when the walk could not be completed; a
+    /// subscription that can no longer be trusted is closed on the way out.
+    async fn walk(&mut self) -> R<ax::Tree> {
+        let mut sub = match self.ax.take() {
+            Some(sub) => sub,
+            None => ax::Subscription::open(&mut self.d.adapter, &self.d.rsd).await?,
+        };
+        let walked = match sub.walk(None).await {
+            // Answered with no application. The spike behind this recorded the
+            // home screen that way once; measured since, the home screen
+            // answers SpringBoard's element. Either way, read SpringBoard's.
+            Err(ax::WalkError::NoFront) => match self.springboard().await {
+                Ok(pid) => sub.walk(Some(pid)).await,
+                Err(e) => Err(ax::WalkError::Failed(format!("no frontmost application, and SpringBoard was not found: {e}"))),
+            },
+            other => other,
+        };
+        if sub.usable() {
+            self.ax = Some(sub);
+        } else {
+            sub.close().await;
+        }
+        Ok(walked?)
+    }
+
+    /// SpringBoard's pid, from the process list.
+    async fn springboard(&mut self) -> R<u64> {
+        if let Some((&pid, _)) = self.owners.iter().find(|(_, b)| b.as_str() == SPRINGBOARD) {
+            return Ok(pid);
+        }
+        let mut remote: RemoteServerClient<Box<dyn ReadWrite>> =
+            RemoteServerClient::connect_rsd(&mut self.d.adapter, &mut self.d.rsd).await?;
+        let procs = DeviceInfoClient::new(&mut remote).await?.running_processes().await?;
+        let pid = procs.iter().find(|p| p.real_app_name.ends_with(SPRINGBOARD_EXE)).ok_or("SpringBoard is not running")?.pid as u64;
+        self.owners.insert(pid, SPRINGBOARD.to_owned());
+        Ok(pid)
+    }
+
     async fn media(&mut self) -> R<()> {
         if self.stream.is_none() {
             self.stream = Some(MediaStream::start(&mut self.d).await?);
@@ -355,20 +415,49 @@ impl Session {
                 }}))
             }
             "tree" => {
-                let wait = Duration::from_millis(num(1).unwrap_or(8000));
-                let linger = Duration::from_millis(num(2).unwrap_or(1500));
+                // A walk on the held subscription first (~0.1-0.3 s); the dumps
+                // of a new subscription (~2 s) when the walk fails or `fresh` is
+                // asked for. Which one answered is part of the answer.
                 let t0 = Instant::now();
-                let tree = ax::read(&mut d.adapter, &d.rsd, wait, linger)
-                    .await?
-                    .ok_or_else(|| format!("no accessibility tree within {} ms", wait.as_millis()))?;
-                let mut out = tree.json();
+                let walked = match request.get(1).map(String::as_str) {
+                    Some("fresh") => Err("a fresh read was asked for".into()),
+                    _ => self.walk().await,
+                };
+                let mut out = match walked {
+                    Ok(tree) => {
+                        let mut out = tree.json();
+                        out["via"] = "walk".into();
+                        out
+                    }
+                    Err(e) => {
+                        let d = &mut self.d;
+                        let fresh = ax::read(&mut d.adapter, &d.rsd, Duration::from_millis(8000), Duration::from_millis(1500))
+                            .await
+                            .and_then(|t| t.ok_or_else(|| "no accessibility tree within 8000 ms".into()));
+                        let tree = fresh.map_err(|f| format!("{f} (the walk before it: {e})"))?;
+                        let mut out = tree.json();
+                        out["via"] = "fresh".into();
+                        out["walkFailed"] = e.to_string().into();
+                        out["subscriptions"] = tree.subscriptions.into();
+                        out
+                    }
+                };
                 out["readMs"] = (t0.elapsed().as_millis() as u64).into();
-                out["subscriptions"] = tree.subscriptions.into();
-                // The tree names a root only by pid; say which app that pid is.
-                let pids: Vec<u64> = out["apps"].as_array().into_iter().flatten().filter_map(|a| a["pid"].as_u64()).collect();
-                let owners = bundle_ids(d, &pids).await?;
+                // A dump names a root only by pid; say which app that pid is.
+                let unnamed: Vec<u64> = out["apps"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter(|a| a["bundleId"].is_null())
+                    .filter_map(|a| a["pid"].as_u64())
+                    .filter(|p| !self.owners.contains_key(p))
+                    .collect();
+                if !unnamed.is_empty() {
+                    let found = bundle_ids(&mut self.d, &unnamed).await?;
+                    self.owners.extend(found);
+                }
                 for app in out["apps"].as_array_mut().into_iter().flatten() {
-                    if let Some(owner) = app["pid"].as_u64().and_then(|p| owners.get(&p)) {
+                    if let Some(owner) = app["pid"].as_u64().and_then(|p| self.owners.get(&p)).filter(|_| app["bundleId"].is_null()) {
                         app["bundleId"] = owner.clone().into();
                     }
                 }
@@ -461,11 +550,15 @@ impl Session {
 }
 
 /// Bundle id for each of `pids`, through the instruments service: the pid's
-/// executable, matched against the installed apps' bundle paths. SpringBoard is
-/// not an installed app, so it is recognised by its executable. (CoreDevice's
-/// own process list was measured to hang on a device whose app service had
-/// wedged, while instruments kept answering.)
-async fn bundle_ids(d: &mut Device, pids: &[u64]) -> R<std::collections::HashMap<u64, String>> {
+/// executable, matched against the installed apps' bundle paths. Only a read
+/// from dumps needs this; a walk asks the application element itself.
+/// SpringBoard is not an installed app, so it is recognised by its executable.
+/// Neither is any other system app (Settings, Safari, …): the instruments
+/// listing holds user apps and plug-ins only (measured on iOS 27.0.1: 94 user
+/// apps, 1040 plug-ins, no system app), so such a pid stays unnamed here.
+/// (CoreDevice's own process list was measured to hang on a device whose app
+/// service had wedged, while instruments kept answering.)
+async fn bundle_ids(d: &mut Device, pids: &[u64]) -> R<HashMap<u64, String>> {
     let mut remote: RemoteServerClient<Box<dyn ReadWrite>> = RemoteServerClient::connect_rsd(&mut d.adapter, &mut d.rsd).await?;
     let mut exes = vec![];
     {
@@ -475,10 +568,10 @@ async fn bundle_ids(d: &mut Device, pids: &[u64]) -> R<std::collections::HashMap
         }
     }
     let installed = ApplicationListingClient::new(&mut remote).await?.installed_applications().await?;
-    let mut out = std::collections::HashMap::new();
+    let mut out = HashMap::new();
     for (pid, exe) in exes {
-        let bundle = if exe.ends_with("/SpringBoard.app/SpringBoard") {
-            Some("com.apple.springboard".to_owned())
+        let bundle = if exe.ends_with(SPRINGBOARD_EXE) {
+            Some(SPRINGBOARD.to_owned())
         } else {
             installed.iter().find_map(|app| {
                 let path = app.get("BundlePath")?.as_string()?.trim_end_matches('/');

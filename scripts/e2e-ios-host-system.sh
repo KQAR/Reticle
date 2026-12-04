@@ -57,6 +57,7 @@ sleep 1
 OUT="$("${SYS[@]}" tree home)"; echo "$OUT" | head -5
 expect "$OUT" "process=com.apple.springboard" "SpringBoard is in front after Home"
 expect "$OUT" "unrecognized:44" "the home screen reads as icons"
+expect "$OUT" "read=walk" "the tree is walked on the session's subscription, not read from a new one's dumps"
 
 echo "== REFUSALS =="
 OUT="$("${SYS[@]}" tap --label "reticle-no-such-control")"; echo "$OUT"
