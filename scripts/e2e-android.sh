@@ -719,16 +719,11 @@ echo "$SCROLLED" | grep -q "container=list.rows" \
 # The point it reported must still be usable by the very next command.
 R act tap --package "$PKG" --test-id list.item40 >/dev/null
 wait_compact "$PKG" "Picked row 40"
-# A selector nothing in the list can satisfy must fail LOUDLY, and say the
-# container ran out of travel rather than pretending it might still appear.
-NOPE="$(R act scroll-to --package "$PKG" --test-id list.item999 2>&1 || true)"
-echo "$NOPE" | grep -qE "reached the end|gave up after" \
-  || { echo "FAIL: scroll-to must report exhaustion for an absent row: $NOPE"; exit 1; }
-
 # `ui read-list` reads the WHOLE list rather than reaching one row: the same drag
 # as scroll-to, each screen settled, adjacent screens joined on text AND a single
 # consistent shift (a recycler reuses its row views, so identity says nothing).
-# The list is mid-way down here (scroll-to left it near row 40).
+# The list is mid-way down here (scroll-to left it near row 40). The absent-row
+# check drags it to the end, so it runs after this block.
 R ui read-list --package "$PKG" --container list.rows --json > "$TMP/rl-mid.json"
 python3 scripts/check_read_list.py mid-down "$TMP/rl-mid.json" || exit 1
 R ui read-list --package "$PKG" --container list.rows --direction up --json > "$TMP/rl-up.json"
@@ -740,6 +735,12 @@ RL_TOKEN="$(python3 scripts/check_read_list.py partial "$TMP/rl-p1.json")" || ex
 R ui read-list --package "$PKG" --container list.rows --continuation "$RL_TOKEN" --json > "$TMP/rl-p2.json"
 python3 scripts/check_read_list.py whole "$TMP/rl-p1.json" "$TMP/rl-p2.json" || exit 1
 R ui read-list --package "$PKG" --container list.rows | head -3
+
+# A selector nothing in the list can satisfy must fail LOUDLY, and say the
+# container ran out of travel rather than pretending it might still appear.
+NOPE="$(R act scroll-to --package "$PKG" --test-id list.item999 2>&1 || true)"
+echo "$NOPE" | grep -qE "reached the end|gave up after" \
+  || { echo "FAIL: scroll-to must report exhaustion for an absent row: $NOPE"; exit 1; }
 
 echo "== COMPOSE semantics (testTag, TextField, Dialog window, View interop) =="
 # Reticle synthesizes no view per composable: a composable is addressable only
