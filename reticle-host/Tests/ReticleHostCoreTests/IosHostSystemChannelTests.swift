@@ -105,6 +105,14 @@ struct IosHostSystemChannelTests {
         #expect(a.signature != home.signature)
     }
 
+    // A flipped switch keeps its label; only its value moves.
+    @Test func aValueOnlyChangeChangesTheSignature() throws {
+        func toggle(_ v: String) throws -> HostAXTree {
+            try tree(bundle: "com.example.app", root: node(1, children: ["2"]), ["2": node(40, "Switch", value: v)])
+        }
+        #expect(try toggle("1").signature != toggle("0").signature)
+    }
+
     @Test func pointsNormalizeToTheDigitizerRangeAndOffScreenIsRefused() throws {
         let screen = try alertUp().screenSize!
         #expect(screen.width == 428 && screen.height == 926)

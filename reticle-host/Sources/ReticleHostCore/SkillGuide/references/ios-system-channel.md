@@ -116,7 +116,11 @@ reticle --target ios system activate --package <bundle-id>   # foreground it aga
 ```
 
 An action reports `dispatched` and `changed` **separately**, so "delivered but
-nothing moved" is a stateable outcome rather than a success. A refusal lists what
+nothing moved" is a stateable outcome rather than a success. On the host channel
+`changed` compares two accessibility reads — the app in front, every label and every
+value — never pixels: a flipped switch reads `changed=yes`, but something drawn
+with no accessibility element reads `changed=no` even when it moved; check that
+one with `system screenshot`. A refusal lists what
 *is* on the system layer instead of failing blank.
 
 `system home` really does background the app under test — its loopback socket goes

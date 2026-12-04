@@ -347,10 +347,13 @@ struct HostAXTree {
             && !frontElements().contains { $0.element.elementType == Self.iconType }
     }
 
-    /// What changed between two reads, coarsely: who is in front and which labels
-    /// it shows.
+    /// What changed between two reads, coarsely: who is in front, which labels it
+    /// shows, and their values. Values matter: a switch flipped by a tap keeps its
+    /// label and changes only its value (measured on a device: labels alone
+    /// reported `changed=no` for a toggle that visibly flipped).
     var signature: String {
-        (frontBundle ?? "?") + "|" + frontElements().compactMap(\.element.label).joined(separator: "\u{1f}")
+        (frontBundle ?? "?") + "|" + frontElements().map { "\($0.element.label ?? "")=\($0.element.value ?? "")" }
+            .joined(separator: "\u{1f}")
     }
 
     func overlay() -> SystemObservation {
