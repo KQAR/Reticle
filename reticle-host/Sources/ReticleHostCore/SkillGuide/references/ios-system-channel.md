@@ -144,8 +144,13 @@ paste prompt iOS raises (`Allow Paste` / `允许粘贴`), and reads the field ba
 with `before=`/`after=`, or `unreadable:<why>` (a secure field, several fields
 changing). The user's pasteboard is saved first and put back
 (`pasteboard=restored`); plain text and one image can be restored, anything else is
-listed in `pasteboardLost=[…]` and the pasteboard is left `cleared`. Any OTHER modal
-stops it with that modal's controls. Use it only for an app that does not link the
+listed in `pasteboardLost=[…]` and the pasteboard is left `cleared`. A first tap on
+a freshly raised prompt is sometimes not acted on, so a prompt still up a second
+later is tapped again (at most 3 taps, `promptTaps=N` when more than one), and the
+field is read back only once the prompt is gone and the app is in front again. A
+prompt that never goes is reported `prompt=still-up:…` with `stopped=` and no
+read-back; an app that does not come back reads `textLanded=unreadable:app-changed`
+with `stopped=`. Any OTHER modal stops it with that modal's controls. Use it only for an app that does not link the
 agent; with the agent, `act type` inserts in-process with no prompt. Measured: ~9 s
 per call (three tree reads and a prompt).
 
