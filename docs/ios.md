@@ -552,6 +552,25 @@ its own JS thread with a bounded busy loop, which creates the identical conditio
 recovery is observable. When a JS modal *does* appear on iOS it is an
 app-presented `UIAlertController`, which the system-dialog scenario covers.
 
+## Measured environment fault: WebContent crashes on an iOS 26.3.1 simulator
+
+On an iOS 26.3.1 (23D8133) simulator runtime on a macOS 27 host (2026-12), the
+`com.apple.WebKit.WebContent` process segfaults in JavaScriptCore
+(`JSRopeString::resolveRope` / `resolveToBuffer`, reached from `JSON.stringify` or
+`querySelector`) whenever a script resolves a concatenated string. It is not
+Reticle's script: a one-line `JSON.stringify({a: 'x' + location.href})` crashed it
+3 times in 4, a literal `'plain'` 0 in 4, and Safari's own page crashed the same
+way with no agent in the app. It does not depend on host load (it reproduced at a
+load average of 4).
+
+What it looks like through Reticle: the first DOM read fails (`dom:unavailable`),
+the app's `WKWebView` comes back as `about:blank` because the app does not reload
+after its content process dies, and every later read returns an empty DOM. The DOM
+read's 0.75 s budget is not involved — the failing reads return in milliseconds —
+so widening it would change nothing. `scripts/e2e-ios.sh` lists the run's
+WebContent crash reports when it fails, so this reads as what it is. Verify web
+sections on a runtime where Safari loads a page that concatenates strings.
+
 ## Windows are `kind = .window`
 
 Each `UIWindow` is captured as a window node (ordered by `windowLevel`, lowest

@@ -34,6 +34,40 @@ if [ -z "$UDID" ]; then
   UDID="$(xcrun simctl list devices available -j | /usr/bin/python3 -c 'import json,sys;d=json.load(sys.stdin)["devices"];print(next((x["udid"] for r in d.values() for x in r if "iPhone" in x["name"]),""))')"
 fi
 [ -n "$UDID" ] || { echo "no iPhone simulator available"; exit 1; }
+# Every device command goes through R, so none can omit the device. Without
+# --serial the host picks the FIRST booted simulator — measured with two booted:
+# a run's input landed on the other run's simulator and took its lease — and only
+# with --serial does a read check that the agent answering the shared loopback
+# port is the one on THIS simulator, instead of quietly reading another screen.
+R() { "$HOST" --target ios --serial "$UDID" "$@"; }
+
+# On failure, say what the host and the simulator's WebKit were doing. A WebContent
+# process that crashes leaves the page blank and every later DOM read empty or
+# `dom:unavailable` — measured on an iOS 26.3.1 runtime, where its JSC segfaults
+# resolving a rope string (Safari's own pages too, with no agent involved). That
+# reads exactly like a capture problem unless the crash reports are next to it.
+STARTED="$(date +%Y-%m-%d-%H%M%S)"
+echo "== load average at start: $(sysctl -n vm.loadavg) =="
+on_exit() {
+  local rc=$?
+  [ "$rc" -eq 0 ] && return
+  echo "== load average at failure: $(sysctl -n vm.loadavg) =="
+  # By the stamp in the file NAME, not mtime: macOS refreshes the mtime of old reports.
+  # It also stops writing reports for a process after its daily cap (~25), so an empty
+  # list after a day of crashes proves nothing.
+  local crashes="" f stamp
+  for f in "$HOME"/Library/Logs/DiagnosticReports/com.apple.WebKit.WebContent-*.ips; do
+    [ -e "$f" ] || continue
+    stamp="${f##*WebContent-}"; stamp="${stamp:0:17}"
+    [[ "$stamp" > "$STARTED" || "$stamp" == "$STARTED" ]] && grep -q "$UDID" "$f" && crashes+="$f"$'\n'
+  done
+  crashes="${crashes%$'\n'}"
+  if [ -n "$crashes" ]; then
+    echo "== WebKit content process crashed on $UDID during this run ($(printf '%s\n' "$crashes" | wc -l | tr -d ' ')x) — a blank page / dom:unavailable after one is that crash, not a capture fault =="
+    printf '%s\n' "$crashes"
+  fi
+}
+trap on_exit EXIT
 # The LOGIN scenario needs the on-screen software keyboard. With "Connect
 # Hardware Keyboard" on (the Simulator.app default), iOS suppresses it and the
 # keyboard-trap assertions can never hold. Turn it off up front; the setting is
@@ -114,7 +148,7 @@ hold_launch() { # bundleId [dylib port]
 wait_live() { # bundleId needle
   local id="$1" needle="$2" last="" deadline=$(( $(date +%s) + 60 ))
   while [ "$(date +%s)" -lt "$deadline" ]; do
-    last="$("$HOST" --target ios ui compact --live --package "$id" 2>&1 || true)"
+    last="$(R ui compact --live --package "$id" 2>&1 || true)"
     if printf '%s' "$last" | grep -q "$needle"; then return 0; fi
     sleep 2
   done
@@ -134,43 +168,43 @@ wait_live() { # bundleId needle
 
 echo "== LINKED path =="
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
-"$HOST" --target ios status --package "$LINKED_ID"
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/home"
-"$HOST" --target ios ui compact "$TMP/home/snapshot.json"
+R status --package "$LINKED_ID"
+R ui report --package "$LINKED_ID" --output "$TMP/home"
+R ui compact "$TMP/home/snapshot.json"
 # Navigate into the Checkout scenario: the home row is a SwiftUI NavigationLink
 # (an axElement), driven by in-process activation — the path that also works on
 # a real device and on runtimes below the HID-supported iOS 26.3, so scripted
 # navigation never depends on HID.
-"$HOST" --target ios act activate --package "$LINKED_ID" --test-id scenario.checkout
+R act activate --package "$LINKED_ID" --test-id scenario.checkout
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/checkout"
-"$HOST" --target ios ui compact "$TMP/checkout/snapshot.json"
+R ui report --package "$LINKED_ID" --output "$TMP/checkout"
+R ui compact "$TMP/checkout/snapshot.json"
 # A UIKit field's own prompt, projected through the same `placeholder:` marker as a
 # DOM input's. Without it a field's text is ambiguous — a prefilled value reads
 # exactly like a prompt showing through an empty field — and on a real form that
 # left a screenshot as the only way to tell.
-"$HOST" --target ios ui compact "$TMP/checkout/snapshot.json" \
+R ui compact "$TMP/checkout/snapshot.json" \
   | grep -q '#checkout.nameField .*placeholder:"Name on card"' \
   || { echo "FAIL: a UITextField's placeholder must project like a DOM one"; exit 1; }
 # ...and it is a --label handle, since for an empty field it is the only text there.
 # A HID tap, not `activate`: label resolution is host-side (SelectorResolution),
 # while activation matches inside the agent.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --label "Name on card" >/dev/null \
+R act tap --package "$LINKED_ID" --label "Name on card" >/dev/null \
   || { echo "FAIL: a native placeholder must be resolvable by --label"; exit 1; }
 # ...and hand the screen back the way it was found. That tap focuses the field, so
 # the software keyboard comes up and the layout below it moves — which broke the
 # COVERAGE section further down, whose point is read from the capture ABOVE and then
 # tapped: a stale point plus a shifted layout reported `container-only` for the pay
 # button. Leaving state behind is the bug, not the coverage verdict.
-"$HOST" --target ios --serial "$UDID" act hide-keyboard --package "$LINKED_ID" >/dev/null 2>&1 || true
+R act hide-keyboard --package "$LINKED_ID" >/dev/null 2>&1 || true
 sleep 1
-"$HOST" --target ios ui screenshot --package "$LINKED_ID" --output "$TMP/shot.png"
+R ui screenshot --package "$LINKED_ID" --output "$TMP/shot.png"
 # Style evidence. Two things are asserted because both were silent when wrong:
 # UIKit lengths are POINTS, already density-independent, so the projection must
 # NOT print a dp figure for them (dividing by `density` again would halve every
 # length while looking perfectly plausible); and `fontScale` must be probed, or a
 # text size cannot be split into "wrong size" and "user enlarged text".
-STYLE="$("$HOST" --target ios ui style "$TMP/checkout/snapshot.json")"
+STYLE="$(R ui style "$TMP/checkout/snapshot.json")"
 echo "$STYLE" | head -20
 echo "$STYLE" | grep -q "pt density=" \
   || { echo "FAIL: expected the screen line to report points, not px, on iOS"; exit 1; }
@@ -192,10 +226,10 @@ echo "$STYLE" | grep -q "\[viewField\]" \
 # `--trace-output` also exercises the iOS action-trace evidence package (the
 # analogue of Android's traces): before/after snapshots + screenshots + a
 # trace.json manifest whose diff records the observable change.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id checkout.payButton --trace-output "$TMP/trace"
+R act tap --package "$LINKED_ID" --test-id checkout.payButton --trace-output "$TMP/trace"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/checkout-paid"
-"$HOST" --target ios ui compact "$TMP/checkout-paid/snapshot.json" | grep -q "Paid!" \
+R ui report --package "$LINKED_ID" --output "$TMP/checkout-paid"
+R ui compact "$TMP/checkout-paid/snapshot.json" | grep -q "Paid!" \
   || { echo "FAIL: HID tap on payButton did not land (checkout.status never became Paid!)"; exit 1; }
 TRACE_JSON="$(find "$TMP/trace" -name trace.json | head -1)"
 [ -n "$TRACE_JSON" ] || { echo "FAIL: no action-trace manifest written under --trace-output"; exit 1; }
@@ -213,10 +247,10 @@ echo "== A MISPLACED FLAG IS REPORTED AS ONE, AND A MISS NAMES --label =="
 # Flag validation is host-side, so it is the same code on both ports — what only a
 # run proves is that it fires BEFORE any device work and rejects nothing real. The
 # selector-miss half is per-port: this is the iOS resolver's own message.
-IOS_MISPLACED="$("$HOST" --target ios act tap --package "$LINKED_ID" --text "Tak" 2>&1 || true)"
+IOS_MISPLACED="$(R act tap --package "$LINKED_ID" --text "Tak" 2>&1 || true)"
 echo "$IOS_MISPLACED" | grep -q "unknown option --text for \`act tap\`" \
   || { echo "FAIL: a flag this gesture does not read must be reported by name; got: $IOS_MISPLACED"; exit 1; }
-IOS_NO_SELECTOR="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" 2>&1 || true)"
+IOS_NO_SELECTOR="$(R act tap --package "$LINKED_ID" 2>&1 || true)"
 echo "$IOS_NO_SELECTOR" | grep -q -- '--label "<visible text>"' \
   || { echo "FAIL: a selector miss must name --label; got: $IOS_NO_SELECTOR"; exit 1; }
 
@@ -227,7 +261,7 @@ echo "== COVERAGE: THE SCREEN REPORTS WHAT AN AGENT CANNOT ADDRESS =="
 # that the HID tap path attaches the verdict a coordinate needs. Before this, a
 # `--point` tap reported success and said nothing about why pixels were the only
 # path, so the gaps that forced them could only be found by hand.
-IOS_COVERAGE="$("$HOST" --target ios ui coverage "$TMP/checkout/snapshot.json")"
+IOS_COVERAGE="$(R ui coverage "$TMP/checkout/snapshot.json")"
 echo "$IOS_COVERAGE"
 echo "$IOS_COVERAGE" | grep -qE '^coverage: [0-9]+x[0-9]+, sampled on a [0-9]+x[0-9]+ grid of [0-9]+px cells$' \
   || { echo "FAIL: coverage must state the grid it sampled"; exit 1; }
@@ -236,22 +270,22 @@ echo "$IOS_COVERAGE" | grep -qE '^addressable: [0-9]+ of [0-9]+ touch-relevant c
 
 # `--package` alone means the live tree, on this port too — it used to be rejected
 # in favour of `--live --package`, costing one failed command per session.
-"$HOST" --target ios ui coverage --package "$LINKED_ID" | grep -q "^coverage: " \
+R ui coverage --package "$LINKED_ID" | grep -q "^coverage: " \
   || { echo "FAIL: ui coverage --package alone must read the live tree"; exit 1; }
-"$HOST" --target ios ui compact --package "$LINKED_ID" | grep -q "checkout\." \
+R ui compact --package "$LINKED_ID" | grep -q "checkout\." \
   || { echo "FAIL: ui compact --package alone must read the live tree"; exit 1; }
-IOS_NO_TARGET="$("$HOST" --target ios ui compact 2>&1 || true)"
+IOS_NO_TARGET="$(R ui compact 2>&1 || true)"
 echo "$IOS_NO_TARGET" | grep -q -- "--package <pkg> for the live tree" \
   || { echo "FAIL: with no target, the error must name --package; got: $IOS_NO_TARGET"; exit 1; }
 # And an explicit path still wins over --package.
-"$HOST" --target ios ui compact --package "$LINKED_ID" "$TMP/checkout/snapshot.json" \
+R ui compact --package "$LINKED_ID" "$TMP/checkout/snapshot.json" \
   | grep -q "checkout.payButton" \
   || { echo "FAIL: an explicit snapshot path must win over --package"; exit 1; }
 
 # A coordinate over a control that HAD a selector: the quiet loss this catches. The
 # point is read off the same capture, so the assertion is about the verdict, not
 # about whether the tap lands (the LINKED section already proved that).
-PAY_POINT="$("$HOST" --target ios ui compact "$TMP/checkout/snapshot.json" | /usr/bin/python3 -c '
+PAY_POINT="$(R ui compact "$TMP/checkout/snapshot.json" | /usr/bin/python3 -c '
 import re, sys
 for line in sys.stdin:
     if "checkout.payButton" not in line:
@@ -263,14 +297,14 @@ for line in sys.stdin:
         break
 ')"
 [ -n "$PAY_POINT" ] || { echo "FAIL: could not read the pay button rect"; exit 1; }
-PAY_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --point "$PAY_POINT" 2>&1)"
+PAY_TAP="$(R act tap --package "$LINKED_ID" --point "$PAY_POINT" 2>&1)"
 echo "$PAY_TAP" | grep -q "warning: --point was not needed" \
   || { echo "FAIL: a coordinate over an addressable node must be reported as unnecessary; got: $PAY_TAP"; exit 1; }
 echo "$PAY_TAP" | grep -q "checkout.payButton" \
   || { echo "FAIL: the warning must name the flag that would have worked"; exit 1; }
 # And a selector tap carries no verdict: it resolved through the tree, so a warning
 # on every action would be noise an agent learns to ignore.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id checkout.payButton 2>&1 \
+R act tap --package "$LINKED_ID" --test-id checkout.payButton 2>&1 \
   | grep -q "^warning:" \
   && { echo "FAIL: a selector tap must not print a coverage warning"; exit 1; }
 
@@ -282,7 +316,7 @@ echo "== WAIT: three-state outcome (resolved / absent) + --strict exit codes =="
 # is that the iOS poll loop feeds it the right probe.
 #
 # checkout.status is "Paid!" by now, so a matching text predicate holds.
-WAIT_OK="$("$HOST" --target ios act wait --package "$LINKED_ID" --for '#checkout.status' --text 'Paid' --timeout 4000)"
+WAIT_OK="$(R act wait --package "$LINKED_ID" --for '#checkout.status' --text 'Paid' --timeout 4000)"
 echo "$WAIT_OK"
 echo "$WAIT_OK" | grep -q "RESOLVED" \
   || { echo "FAIL: wait on the already-flipped checkout.status was not RESOLVED"; exit 1; }
@@ -290,34 +324,34 @@ echo "$WAIT_OK" | grep -q 'text testId=checkout.status contains "Paid"' \
   || { echo "FAIL: wait did not echo the predicate it was given"; exit 1; }
 # A miss on a node that DOES resolve, on a settled screen: an honest negative that
 # reports what was actually there.
-WAIT_ABSENT="$("$HOST" --target ios act wait --package "$LINKED_ID" --for '#checkout.status' --text 'NeverGonnaHappen' --timeout 3000)"
+WAIT_ABSENT="$(R act wait --package "$LINKED_ID" --for '#checkout.status' --text 'NeverGonnaHappen' --timeout 3000)"
 echo "$WAIT_ABSENT"
 echo "$WAIT_ABSENT" | grep -q "ABSENT" \
   || { echo "FAIL: a settled miss on a resolved node must be ABSENT, not unknowable"; exit 1; }
 echo "$WAIT_ABSENT" | grep -q 'observed: "Paid!"' \
   || { echo "FAIL: an absent text predicate must report the text it DID find"; exit 1; }
 # A timeout is an observation, not a tool failure: ok stays true, exit stays 0.
-"$HOST" --target ios act wait --package "$LINKED_ID" --for '#checkout.status' --text 'NeverGonnaHappen' \
+R act wait --package "$LINKED_ID" --for '#checkout.status' --text 'NeverGonnaHappen' \
   --timeout 1500 --json | grep -q '"ok":true' \
   || { echo "FAIL: a timed-out wait must still be ok:true in the JSON envelope"; exit 1; }
 # --strict projects the outcome onto an exit code. 3 (not there) and 4 (could not
 # see) must stay distinct — the unknowable side is asserted in the permission
 # section below.
 set +e
-"$HOST" --target ios act wait --package "$LINKED_ID" --for '#checkout.status' --text 'Paid' --timeout 3000 --strict >/dev/null
+R act wait --package "$LINKED_ID" --for '#checkout.status' --text 'Paid' --timeout 3000 --strict >/dev/null
 WAIT_RC_OK=$?
-"$HOST" --target ios act wait --package "$LINKED_ID" --for '#checkout.status' --text 'NeverGonnaHappen' --timeout 1500 --strict >/dev/null
+R act wait --package "$LINKED_ID" --for '#checkout.status' --text 'NeverGonnaHappen' --timeout 1500 --strict >/dev/null
 WAIT_RC_ABSENT=$?
 set -e
 [ "$WAIT_RC_OK" -eq 0 ] || { echo "FAIL: --strict on a resolved wait exited $WAIT_RC_OK, expected 0"; exit 1; }
 [ "$WAIT_RC_ABSENT" -eq 3 ] || { echo "FAIL: --strict on an absent wait exited $WAIT_RC_ABSENT, expected 3"; exit 1; }
 # `gone` on a selector that never existed holds immediately.
-"$HOST" --target ios act wait --package "$LINKED_ID" --for '#no.such.node.anywhere' --gone --timeout 2000 \
+R act wait --package "$LINKED_ID" --for '#no.such.node.anywhere' --gone --timeout 2000 \
   | grep -q "RESOLVED" \
   || { echo "FAIL: gone on a nonexistent selector was not RESOLVED"; exit 1; }
 # `--idle` states no expectation about content, so it can never report `absent`,
 # and must return once the screen is quiet rather than at the deadline.
-WAIT_IDLE="$("$HOST" --target ios act wait --package "$LINKED_ID" --idle --timeout 20000)"
+WAIT_IDLE="$(R act wait --package "$LINKED_ID" --idle --timeout 20000)"
 echo "$WAIT_IDLE"
 echo "$WAIT_IDLE" | grep -q "idle: RESOLVED" \
   || { echo "FAIL: --idle did not settle on a static screen"; exit 1; }
@@ -326,22 +360,22 @@ IDLE_MS="$(printf '%s' "$WAIT_IDLE" | sed -n 's/.*RESOLVED in \([0-9]*\)ms.*/\1/
   || { echo "FAIL: --idle took ${IDLE_MS:-?}ms on a static screen; it must return once quiet"; exit 1; }
 # Both platforms must refuse the same unanswerable predicates, word for word.
 set +e
-"$HOST" --target ios act wait --package "$LINKED_ID" --point 10,20 --timeout 1000 >/dev/null 2>"$TMP/wait-point.err"
+R act wait --package "$LINKED_ID" --point 10,20 --timeout 1000 >/dev/null 2>"$TMP/wait-point.err"
 WAIT_RC_POINT=$?
 set -e
 [ "$WAIT_RC_POINT" -ne 0 ] || { echo "FAIL: wait --point must be refused (a coordinate always resolves)"; exit 1; }
 grep -q -- "--point" "$TMP/wait-point.err" \
   || { echo "FAIL: the --point refusal must say why; got: $(cat "$TMP/wait-point.err")"; exit 1; }
 
-"$HOST" --target ios mutate --package "$LINKED_ID" --test-id checkout.payButton --property alpha --value 0.4
+R mutate --package "$LINKED_ID" --test-id checkout.payButton --property alpha --value 0.4
 kill "$HOLD" 2>/dev/null || true
 
 echo "== AGREEMENT regions =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=agreements
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/agreements"
-REGIONS="$("$HOST" --target ios ui regions "$TMP/agreements/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/agreements"
+REGIONS="$(R ui regions "$TMP/agreements/snapshot.json")"
 echo "$REGIONS"
 echo "$REGIONS" | grep -q "span "       || { echo "FAIL: expected a span region (.link run)"; exit 1; }
 echo "$REGIONS" | grep -q "textMarker"  || { echo "FAIL: expected textMarker regions (self-drawn row)"; exit 1; }
@@ -349,8 +383,8 @@ echo "$REGIONS" | grep -q "colorSpan"   || { echo "FAIL: expected a colorSpan re
 # --region resolution must produce a tap point from a discovered region rect and
 # from the char grid (plain phrase with no markers). Text regions have no
 # in-process activation surface, so this is HID-only.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id agreement.markdown --region "Privacy"
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id agreement.plain --region "Privacy Policy"
+R act tap --package "$LINKED_ID" --test-id agreement.markdown --region "Privacy"
+R act tap --package "$LINKED_ID" --test-id agreement.plain --region "Privacy Policy"
 
 # ---- activation is three-state, and the middle state is the point --------------
 #
@@ -361,7 +395,7 @@ echo "$REGIONS" | grep -q "colorSpan"   || { echo "FAIL: expected a colorSpan re
 # acted, and because the host threw, `--verify` recorded nothing and
 # `--trace-output` wrote no package. Asserted here rather than only on a device: the
 # mechanism is the agent's, so it behaves the same on a simulator.
-SPAN_ACT="$("$HOST" --target ios act activate --package "$LINKED_ID" --test-id agreement.span \
+SPAN_ACT="$(R act activate --package "$LINKED_ID" --test-id agreement.span \
   --verify '#agreement.status')"
 echo "$SPAN_ACT"
 echo "$SPAN_ACT" | grep -q "outcome=unconfirmed" \
@@ -370,7 +404,7 @@ echo "$SPAN_ACT" | grep -q "opened agreement (link attribute)" \
   || { echo "FAIL: --verify must run for an unconfirmed activation and show the side effect"; exit 1; }
 # A text-range region dispatches NOTHING, so it must stay an error — collapsing the
 # two into one answer is exactly what this split exists to prevent.
-if "$HOST" --target ios act activate --package "$LINKED_ID" --test-id agreement.color \
+if R act activate --package "$LINKED_ID" --test-id agreement.color \
      --region "Terms of Service" >/dev/null 2>&1; then
   echo "FAIL: a text-range region must be refused, not reported as attempted"; exit 1
 fi
@@ -390,27 +424,27 @@ echo "== SWIFTUI TEXT LINKS (two links inside ONE Text) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=swiftui
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/swiftui"
-SWIFTUI_REGIONS="$("$HOST" --target ios ui regions "$TMP/swiftui/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/swiftui"
+SWIFTUI_REGIONS="$(R ui regions "$TMP/swiftui/snapshot.json")"
 echo "$SWIFTUI_REGIONS"
 echo "$SWIFTUI_REGIONS" | grep -q 'span "Terms"' \
   || { echo "FAIL: the 'Terms' link inside the SwiftUI Text was not recovered"; exit 1; }
 echo "$SWIFTUI_REGIONS" | grep -q 'span "Privacy"' \
   || { echo "FAIL: the 'Privacy' link inside the SwiftUI Text was not recovered"; exit 1; }
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id swiftui.agreement --region "Privacy"
+R act tap --package "$LINKED_ID" --test-id swiftui.agreement --region "Privacy"
 sleep 1
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep "swiftui.status" | grep -q "opened privacy" \
+R ui compact --live --package "$LINKED_ID" | grep "swiftui.status" | grep -q "opened privacy" \
   || { echo "FAIL: tapping the recovered 'Privacy' rect did not open the privacy link"; exit 1; }
 # The other link must be its own target, not the same rect: tapping "Terms" opens
 # terms. Two links in one node are worth nothing if they resolve to one point.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id swiftui.agreement --region "Terms"
+R act tap --package "$LINKED_ID" --test-id swiftui.agreement --region "Terms"
 sleep 1
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep "swiftui.status" | grep -q "opened terms" \
+R ui compact --live --package "$LINKED_ID" | grep "swiftui.status" | grep -q "opened terms" \
   || { echo "FAIL: tapping the recovered 'Terms' rect did not open the terms link"; exit 1; }
-"$HOST" --target ios debug logs --package "$LINKED_ID" | grep -q "swiftui_link_clicked" \
+R debug logs --package "$LINKED_ID" | grep -q "swiftui_link_clicked" \
   || { echo "FAIL: expected swiftui_link_clicked in the app log bridge"; exit 1; }
 # The char grid rides along, so a phrase that is NOT a link is addressable too.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id swiftui.agreement --region "Read the" \
+R act tap --package "$LINKED_ID" --test-id swiftui.agreement --region "Read the" \
   || { echo "FAIL: the reconstructed char grid must resolve a non-link substring"; exit 1; }
 
 # ---- in-process typing, the REAL-DEVICE path, on the same screen ----------
@@ -423,7 +457,7 @@ sleep 1
 # the shared loopback; the agent identity check now refuses that, rightly.)
 # Without this, the device branch would only ever run in scripts/e2e-ios-device.sh,
 # which needs a phone and does not run in CI.
-TYPED="$(RETICLE_IOS_NO_HID=1 "$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" \
+TYPED="$(RETICLE_IOS_NO_HID=1 R act type --package "$LINKED_ID" \
   --test-id swiftui.nickname --text "héllo 世界")"
 echo "$TYPED"
 echo "$TYPED" | grep -q "via=agent insertText" \
@@ -435,17 +469,17 @@ echo "$TYPED" | grep -q "after=héllo 世界" \
 # The side effect that separates this from `mutate --property text`: the value
 # went through the input pipeline, so SwiftUI's @State binding updated and the
 # echo below the field moved. A direct `.text` assignment leaves it stale.
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep "swiftui.nicknameEcho" \
+R ui compact --live --package "$LINKED_ID" | grep "swiftui.nicknameEcho" \
   | grep -q "Nickname: héllo 世界" \
   || { echo "FAIL: in-process typing did not drive the SwiftUI binding"; exit 1; }
 # `--clear` on this path deletes what is there (one backspace per character,
 # through the same pipeline) and proves the field was empty before typing.
-CLEARED="$(RETICLE_IOS_NO_HID=1 "$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" \
+CLEARED="$(RETICLE_IOS_NO_HID=1 R act type --package "$LINKED_ID" \
   --test-id swiftui.nickname --text "abc" --clear)"
 echo "$CLEARED"
 echo "$CLEARED" | grep -q "cleared=emptied(8ch)" \
   || { echo "FAIL: --clear must report emptying the 8 characters that were there; got: $CLEARED"; exit 1; }
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep "swiftui.nicknameEcho" \
+R ui compact --live --package "$LINKED_ID" | grep "swiftui.nicknameEcho" \
   | grep -q "Nickname: abc" \
   || { echo "FAIL: the field must hold exactly what was typed after --clear"; exit 1; }
 # NOT asserted here: that the keyboard came up. Focusing in-process does raise it,
@@ -459,12 +493,12 @@ echo "$CLEARED" | grep -q "cleared=emptied(8ch)" \
 # tried (see `TextInputEngine.submit`). The sample's handler would set
 # "submitted 42" if it ever fired — it does not, so what must not happen is the
 # result reading like a submit that worked.
-SUBMITTED="$(RETICLE_IOS_NO_HID=1 "$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" \
+SUBMITTED="$(RETICLE_IOS_NO_HID=1 R act type --package "$LINKED_ID" \
   --test-id swiftui.nickname --text "42" --clear --submit)"
 echo "$SUBMITTED"
 echo "$SUBMITTED" | grep -q "swiftui-coordinator" \
   || { echo "FAIL: an in-process --submit on a SwiftUI field must carry the coordinator caveat"; exit 1; }
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep "swiftui.status" \
+R ui compact --live --package "$LINKED_ID" | grep "swiftui.status" \
   | grep -q "submitted 42" \
   && { echo "FAIL: SwiftUI .onSubmit now fires in-process — drop the caveat and assert it instead"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
@@ -477,8 +511,8 @@ echo "== LONG LIST (lazy boundary + scroll evidence) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=list
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/list"
-LIST_COMPACT="$("$HOST" --target ios ui compact "$TMP/list/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/list"
+LIST_COMPACT="$(R ui compact "$TMP/list/snapshot.json")"
 echo "$LIST_COMPACT"
 echo "$LIST_COMPACT" | grep -q "scrollView.*scroll:down" \
   || { echo "FAIL: the List's scroll view must report it can still scroll down"; exit 1; }
@@ -493,13 +527,13 @@ if 40 in rows:
     print("FAIL: row 40 should NOT be realized yet — the lazy boundary is what this asserts")
     sys.exit(1)
 PY
-MISS="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id list.item40 2>&1 || true)"
+MISS="$(R act tap --package "$LINKED_ID" --test-id list.item40 2>&1 || true)"
 echo "$MISS" | grep -q "scrollable content" \
   || { echo "FAIL: a miss on an unrealized row must mention the scrollable container: $MISS"; exit 1; }
 # The same evidence must lift a `wait` out of `absent`. An unrealized row has no
 # node at all, so reporting `absent` would tell an agent the app lacks a feature
 # it simply had not scrolled to.
-WAIT_UNKNOWABLE="$("$HOST" --target ios act wait --package "$LINKED_ID" --for '#list.item40' --timeout 3000)"
+WAIT_UNKNOWABLE="$(R act wait --package "$LINKED_ID" --for '#list.item40' --timeout 3000)"
 echo "$WAIT_UNKNOWABLE"
 echo "$WAIT_UNKNOWABLE" | grep -q "UNKNOWABLE" \
   || { echo "FAIL: a wait for an unrealized row must be UNKNOWABLE, never ABSENT"; exit 1; }
@@ -508,7 +542,7 @@ echo "$WAIT_UNKNOWABLE" | grep -q "scroll:" \
 echo "$WAIT_UNKNOWABLE" | grep -q "next: act scroll-to --test-id list.item40" \
   || { echo "FAIL: the unknowable verdict must suggest scroll-to for the row"; exit 1; }
 set +e
-"$HOST" --target ios act wait --package "$LINKED_ID" --for '#list.item40' --timeout 1500 --strict >/dev/null
+R act wait --package "$LINKED_ID" --for '#list.item40' --timeout 1500 --strict >/dev/null
 WAIT_RC_UNKNOWABLE=$?
 set -e
 [ "$WAIT_RC_UNKNOWABLE" -eq 4 ] \
@@ -526,7 +560,7 @@ for node in snap["nodes"].values():
 PY2
 )"
 if [ -n "$OFF_ROW" ]; then
-  OFF_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id "$OFF_ROW" 2>&1 || true)"
+  OFF_TAP="$(R act tap --package "$LINKED_ID" --test-id "$OFF_ROW" 2>&1 || true)"
   echo "$OFF_TAP"
   echo "$OFF_TAP" | grep -q "laid out off screen" \
     || { echo "FAIL: a tap on a node laid out past the display must be refused: $OFF_TAP"; exit 1; }
@@ -538,20 +572,20 @@ fi
 # polls until the position stops moving before reporting it. The settle step is
 # the contract: a flinging list keeps moving after the gesture returns, and a
 # point reported mid-fling is already stale for the next command.
-SCROLLED="$("$HOST" --target ios --serial "$UDID" act scroll-to --package "$LINKED_ID" --test-id list.item40)"
+SCROLLED="$(R act scroll-to --package "$LINKED_ID" --test-id list.item40)"
 echo "$SCROLLED"
 echo "$SCROLLED" | grep -q "found=true" \
   || { echo "FAIL: scroll-to did not bring list.item40 into view"; exit 1; }
 echo "$SCROLLED" | grep -q "settled=true" \
   || { echo "FAIL: scroll-to reported a position it could not confirm had stopped moving"; exit 1; }
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id list.item40
+R act tap --package "$LINKED_ID" --test-id list.item40
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/list-40"
-"$HOST" --target ios ui compact "$TMP/list-40/snapshot.json" | grep -q "Picked row 40" \
+R ui report --package "$LINKED_ID" --output "$TMP/list-40"
+R ui compact "$TMP/list-40/snapshot.json" | grep -q "Picked row 40" \
   || { echo "FAIL: the point scroll-to reported was not usable by the next tap"; exit 1; }
 # A selector nothing in the list can satisfy must fail LOUDLY, saying the
 # container ran out of travel rather than implying it might still appear.
-NOPE="$("$HOST" --target ios --serial "$UDID" act scroll-to --package "$LINKED_ID" --test-id list.item999 2>&1 || true)"
+NOPE="$(R act scroll-to --package "$LINKED_ID" --test-id list.item999 2>&1 || true)"
 echo "$NOPE" | grep -qE "reached the end|gave up after" \
   || { echo "FAIL: scroll-to must report exhaustion for an absent row: $NOPE"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
@@ -568,11 +602,11 @@ echo "== WHEEL PICKER (the asymmetric twin of Android's) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=wheelPicker
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/wheel"
-WHEEL_COMPACT="$("$HOST" --target ios ui compact "$TMP/wheel/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/wheel"
+WHEEL_COMPACT="$(R ui compact "$TMP/wheel/snapshot.json")"
 echo "$WHEEL_COMPACT"
 # The selection of each component, as a region on the picker node itself.
-WHEEL_REGIONS="$("$HOST" --target ios ui regions "$TMP/wheel/snapshot.json")"
+WHEEL_REGIONS="$(R ui regions "$TMP/wheel/snapshot.json")"
 echo "$WHEEL_REGIONS" | grep -q 'a11yVirtual "09"' \
   || { echo "FAIL: the picker must expose each component's value as a region, got: $WHEEL_REGIONS"; exit 1; }
 # A `UIPickerView`'s hidden scroll indicators carry CGRectInfinite as their frame.
@@ -594,7 +628,7 @@ PY
 # the other two are anonymous rectangles at the same place. Folding them is what
 # keeps this screen readable — measured before the fold: 86 lines for a two-column
 # wheel, 46 of them carrying nothing actionable.
-WHEEL_COMPACT="$("$HOST" --target ios ui compact "$TMP/wheel/snapshot.json")"
+WHEEL_COMPACT="$(R ui compact "$TMP/wheel/snapshot.json")"
 echo "$WHEEL_COMPACT" | grep -q "anonymous layer(s) folded" \
   || { echo "FAIL: the picker's anonymous layers must be folded and said out loud"; exit 1; }
 # The fold, asserted in terms of its own rule: an anonymous `container`/`view`
@@ -650,7 +684,7 @@ echo "$WHEEL_COMPACT" | grep -q "#wheel.picker" \
 # Unlike Android, a neighbouring row IS a node here — tapping one selects it, and
 # the app's committed state is the proof. Row 13 is three below the initial 09,
 # inside the ~6 rows a picker renders.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --label "13"
+R act tap --package "$LINKED_ID" --label "13"
 sleep 1
 # ...and now that 13 IS the selection, the same label must still be tappable.
 # `UIPickerView` renders its magnifier bands as separate table views, so the row
@@ -658,27 +692,27 @@ sleep 1
 # 42,487) and `--label` on it was refused as ambiguous — for exactly the values
 # worth tapping. Views stacked on ONE rect are one target; the tap reports
 # `source=label:coincident` so the collapse is stated, not hidden.
-STACKED_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --label "13" 2>&1 || true)"
+STACKED_TAP="$(R act tap --package "$LINKED_ID" --label "13" 2>&1 || true)"
 echo "$STACKED_TAP"
 echo "$STACKED_TAP" | grep -q "Refusing to guess" \
   && { echo "FAIL: views stacked on one rect must not read as an ambiguous label: $STACKED_TAP"; exit 1; }
 echo "$STACKED_TAP" | grep -q "source=label" \
   || { echo "FAIL: the selected row must still resolve by label, got: $STACKED_TAP"; exit 1; }
 sleep 1
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id wheel.confirm \
+R act tap --package "$LINKED_ID" --test-id wheel.confirm \
   --verify 'testId=wheel.status' | tee "$TMP/wheel-confirm.txt"
 grep -q "Time: 13:" "$TMP/wheel-confirm.txt" \
   || { echo "FAIL: a tap on a picker row must change the committed value to 13"; exit 1; }
 # A swipe along the wheel must land too — the gesture Android is limited to, so
 # both platforms are driven the same way at least once. This is also the command
 # that crashed the host before the rect fix, so a clean exit is part of the test.
-"$HOST" --target ios --serial "$UDID" act swipe --package "$LINKED_ID" \
+R act swipe --package "$LINKED_ID" \
   --from 115,530 --to 115,455 --duration 300 --trace-output "$TMP/wheel-trace"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/wheel-swiped"
-"$HOST" --target ios ui regions "$TMP/wheel-swiped/snapshot.json" | grep -q 'a11yVirtual "13"' \
+R ui report --package "$LINKED_ID" --output "$TMP/wheel-swiped"
+R ui regions "$TMP/wheel-swiped/snapshot.json" | grep -q 'a11yVirtual "13"' \
   && { echo "FAIL: the swipe did not move the hour wheel off 13"; exit 1; }
-WHEEL_LOGS="$("$HOST" --target ios debug logs --package "$LINKED_ID")"
+WHEEL_LOGS="$(R debug logs --package "$LINKED_ID")"
 echo "$WHEEL_LOGS" | grep -q "wheel_hour_changed" \
   || { echo "FAIL: expected wheel_hour_changed in the app log bridge"; exit 1; }
 echo "$WHEEL_LOGS" | grep -q "wheel_confirmed" \
@@ -696,8 +730,8 @@ echo "== CANVAS CONTROL regions (accessibility sub-elements) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=canvasControl
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/canvas"
-CANVAS_REGIONS="$("$HOST" --target ios ui regions "$TMP/canvas/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/canvas"
+CANVAS_REGIONS="$(R ui regions "$TMP/canvas/snapshot.json")"
 echo "$CANVAS_REGIONS"
 echo "$CANVAS_REGIONS" | grep -q 'a11yVirtual "Monthly"' \
   || { echo "FAIL: expected sub-regions from the accessibilityElements control"; exit 1; }
@@ -706,17 +740,17 @@ echo "$CANVAS_REGIONS" | grep -q 'a11yVirtual "A3"' \
 # The segments are painted, not subviews, and the control hit-tests taps itself,
 # so only a correct recovered rect produces the status change. HID-only (a
 # painted segment has no in-process activation surface).
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id canvas.segments --region "Monthly"
+R act tap --package "$LINKED_ID" --test-id canvas.segments --region "Monthly"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/canvas-seg"
-"$HOST" --target ios ui compact "$TMP/canvas-seg/snapshot.json" | grep -q "Segment: Monthly" \
+R ui report --package "$LINKED_ID" --output "$TMP/canvas-seg"
+R ui compact "$TMP/canvas-seg/snapshot.json" | grep -q "Segment: Monthly" \
   || { echo "FAIL: tap on the accessibilityElements sub-region did not land"; exit 1; }
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id canvas.seats --region "A3"
+R act tap --package "$LINKED_ID" --test-id canvas.seats --region "A3"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/canvas-seat"
-"$HOST" --target ios ui compact "$TMP/canvas-seat/snapshot.json" | grep -q "Seat: A3" \
+R ui report --package "$LINKED_ID" --output "$TMP/canvas-seat"
+R ui compact "$TMP/canvas-seat/snapshot.json" | grep -q "Seat: A3" \
   || { echo "FAIL: tap on the container-methods sub-region did not land"; exit 1; }
-CANVAS_LOGS="$("$HOST" --target ios debug logs --package "$LINKED_ID")"
+CANVAS_LOGS="$(R debug logs --package "$LINKED_ID")"
 echo "$CANVAS_LOGS" | grep -q "canvas_seat_picked" \
   || { echo "FAIL: expected canvas_seat_picked in the app log bridge"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
@@ -726,8 +760,8 @@ export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=webview
 HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 wait_live "$LINKED_ID" "complex.title"
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/webview"
-"$HOST" --target ios ui compact "$TMP/webview/snapshot.json" | grep -q "complex.title" \
+R ui report --package "$LINKED_ID" --output "$TMP/webview"
+R ui compact "$TMP/webview/snapshot.json" | grep -q "complex.title" \
   || { echo "FAIL: expected folded domNodes (complex.title) from the WKWebView"; exit 1; }
 # Computed CSS is the DOM's style channel on BOTH platforms — a WKWebView and an
 # android.webkit.WebView must answer `ui style` alike. The values keep their own
@@ -735,7 +769,7 @@ wait_live "$LINKED_ID" "complex.title"
 # observable from in-process, so a CSS px is not a UIKit point and must never be
 # rendered as one. A computed value at its CSS initial is dropped, since
 # getComputedStyle answers for every property whether or not the page stated it.
-WEB_STYLE="$("$HOST" --target ios ui style "$TMP/webview/snapshot.json")"
+WEB_STYLE="$(R ui style "$TMP/webview/snapshot.json")"
 echo "$WEB_STYLE" | grep -A 8 computedStyle | head -12
 echo "$WEB_STYLE" | grep -qE "domStyleFontSize +[0-9]+px +\\[computedStyle\\]" \
   || { echo "FAIL: expected a domStyleFontSize via computedStyle on iOS"; exit 1; }
@@ -746,23 +780,23 @@ echo "$WEB_STYLE" | grep -qE "domStyle\\w+ +(auto|none|static|visible|0px) " \
 # CSS selector resolution: node lookup and a tap point from the dom frame.
 # (#role-button sits above the fold regardless of fixture growth; below-fold
 # elements are intentionally not captured.)
-"$HOST" --target ios ui node "$TMP/webview/snapshot.json" --css "#role-button" >/dev/null \
+R ui node "$TMP/webview/snapshot.json" --css "#role-button" >/dev/null \
   || { echo "FAIL: --css lookup on a folded domNode"; exit 1; }
 # `:nth-of-type(n)` matches here too — the index comes from the position the PAGE
 # reported (`domNthOfType`), which is what makes it the same answer on both ports
 # even though each walks its own WebView. The shared fixture
 # (reticle-protocol/fixtures/selector-resolution.cases.json) pins the semantics;
 # this pins the wiring through a real capture.
-IOS_NTH="$("$HOST" --target ios ui node "$TMP/webview/snapshot.json" --css 'div:nth-of-type(1)' 2>&1)"
+IOS_NTH="$(R ui node "$TMP/webview/snapshot.json" --css 'div:nth-of-type(1)' 2>&1)"
 echo "$IOS_NTH" | grep -q "domNthOfType" \
   || { echo "FAIL: a captured DOM node must carry its page sibling position; got: $IOS_NTH"; exit 1; }
-IOS_HOVER="$("$HOST" --target ios ui node "$TMP/webview/snapshot.json" --css 'div:hover' 2>&1 || true)"
+IOS_HOVER="$(R ui node "$TMP/webview/snapshot.json" --css 'div:hover' 2>&1 || true)"
 echo "$IOS_HOVER" | grep -q "':hover'" \
   || { echo "FAIL: a non-positional pseudo-class must be refused by name; got: $IOS_HOVER"; exit 1; }
 # A dead ref on a DOM screen: refs are traversal indices, so a re-render renumbers
 # them. The answer must say that and name the handle that survives, rather than offer
 # native refs no DOM node can be addressed by.
-IOS_REF_MISS="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --ref r9999 2>&1 || true)"
+IOS_REF_MISS="$(R act tap --package "$LINKED_ID" --ref r9999 2>&1 || true)"
 echo "$IOS_REF_MISS" | grep -q "traversal INDEX" \
   || { echo "FAIL: a ref miss must say a ref is snapshot-scoped; got: $IOS_REF_MISS"; exit 1; }
 echo "$IOS_REF_MISS" | grep -q -- "--css" \
@@ -771,7 +805,7 @@ echo "$IOS_REF_MISS" | grep -q "lazy list" \
   && { echo "FAIL: a ref miss on a DOM screen must not blame scrolling"; exit 1; }
 # HID tap onto a folded DOM frame; the observable click below goes through DOM
 # activation, which is HID-independent.
-IOS_DOM_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --css "#echo-name")"
+IOS_DOM_TAP="$(R act tap --package "$LINKED_ID" --css "#echo-name")"
 echo "$IOS_DOM_TAP"
 # The page's own account of that touch — the one answer a tap has that is not
 # Reticle's own arithmetic, and the half that matters most here is that it says
@@ -780,7 +814,7 @@ echo "$IOS_DOM_TAP"
 # nobody reads, so `landed=` appearing here is the regression.
 echo "$IOS_DOM_TAP" | grep -q "landed=" \
   && { echo "FAIL: a tap that hit its target must report no landing complaint, got: $IOS_DOM_TAP"; exit 1; }
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/webview-landed" >/dev/null
+R ui report --package "$LINKED_ID" --output "$TMP/webview-landed" >/dev/null
 grep -q '"domPointerHit"' "$TMP/webview-landed/snapshot.json" \
   || { echo "FAIL: the page must record which element the touch landed on"; exit 1; }
 grep -q '"domPointerMatched"' "$TMP/webview-landed/snapshot.json" \
@@ -788,10 +822,10 @@ grep -q '"domPointerMatched"' "$TMP/webview-landed/snapshot.json" \
 # Playwright-style piercing: an OPEN shadow root's content must fold in with a
 # chained selector, and activation must resolve chains through shadow roots and
 # same-origin iframes (works with no HID — the real-device path).
-"$HOST" --target ios ui compact "$TMP/webview/snapshot.json" | grep -q "complex.shadowButton" \
+R ui compact "$TMP/webview/snapshot.json" | grep -q "complex.shadowButton" \
   || { echo "FAIL: expected shadow DOM content (complex.shadowButton) folded in"; exit 1; }
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#shadow-host >>> #shadow-button"
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#fixture-frame >>> #iframe-button"
+R act activate --package "$LINKED_ID" --css "#shadow-host >>> #shadow-button"
+R act activate --package "$LINKED_ID" --css "#fixture-frame >>> #iframe-button"
 # Same-origin iframe GEOMETRY, not just chain resolution: frame content
 # coordinates are relative to the frame viewport, so the walk accumulates the
 # frame's page offset. Dropping it is silent — the rect lands near the top of the
@@ -809,10 +843,10 @@ if not inside:
     print(f"FAIL: iframe content rect {button} is not inside the frame rect {frame}")
     sys.exit(1)
 PY
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --css "#fixture-frame >>> #iframe-button"
+R act tap --package "$LINKED_ID" --css "#fixture-frame >>> #iframe-button"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/webview-frame"
-"$HOST" --target ios ui compact "$TMP/webview-frame/snapshot.json" | grep -q "Frame clicked" \
+R ui report --package "$LINKED_ID" --output "$TMP/webview-frame"
+R ui compact "$TMP/webview-frame/snapshot.json" | grep -q "Frame clicked" \
   || { echo "FAIL: coordinate tap at the iframe content rect did not fire its onclick"; exit 1; }
 # In-process dom activation with an observable side effect. It lives HERE, inside
 # the WEBVIEW section, because `#echo-name` is on THIS page: it used to sit after the
@@ -820,17 +854,17 @@ sleep 1
 # so the element was gone and the step failed, aborting the suite before the login,
 # dialog, Lottie and permission sections ever ran. Measured 2026-08-08: `error:
 # activation failed: no dom element matched selector #echo-name`.
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#echo-name"
+R act activate --package "$LINKED_ID" --css "#echo-name"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/webview-after"
-"$HOST" --target ios ui compact "$TMP/webview-after/snapshot.json" | grep -q "Echo: Ada" \
+R ui report --package "$LINKED_ID" --output "$TMP/webview-after"
+R ui compact "$TMP/webview-after/snapshot.json" | grep -q "Echo: Ada" \
   || { echo "FAIL: dom activation did not fire #echo-name onclick"; exit 1; }
 # Web evidence hooks: the report above installed them; the button logs to the
 # console and fetches, and both must surface through /logs. Also on THIS page, and
 # stranded after the frame-wall section for the same reason as the step above.
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#web-evidence"
+R act activate --package "$LINKED_ID" --css "#web-evidence"
 sleep 1
-WEBLOGS="$("$HOST" --target ios debug logs --package "$LINKED_ID")"
+WEBLOGS="$(R debug logs --package "$LINKED_ID")"
 echo "$WEBLOGS" | grep -q "web_console: evidence button clicked" \
   || { echo "FAIL: expected the web console event in /logs"; exit 1; }
 echo "$WEBLOGS" | grep -q "web_network: GET data:text/plain,ok" \
@@ -842,10 +876,16 @@ echo "== EVERY FRAME WALL, AND A SEALED FRAME READ IN ITS OWN CONTEXT =="
 # an emulator for the Android twin) while the walkable frames survived on the strength
 # of their content.
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=webFrames
-HOLD="$(hold_launch "$LINKED_ID")"; sleep 3
+HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/frames"
-WALLS="$("$HOST" --target ios ui compact "$TMP/frames/snapshot.json")"
+# Poll for the page rather than sleep: a fixed 3s was measured short on a loaded host,
+# and a report taken before the page parsed fails the wall assertions below as if the
+# walls were missing. The LAST frame in the document, then the content of a srcdoc
+# frame, so both the page and its frames have loaded before the report.
+wait_live "$LINKED_ID" "frames.nestedForeignFrame"
+wait_live "$LINKED_ID" "Inside scaled frame"
+R ui report --package "$LINKED_ID" --output "$TMP/frames"
+WALLS="$(R ui compact "$TMP/frames/snapshot.json")"
 # The walls must stay separate markers: they ask for opposite moves — coordinates
 # (cross-origin), fix the page (sandboxed), retry (not-loaded). A `sandbox` without
 # `allow-same-origin` seals a frame that is plainly same-site, so reporting it as
@@ -886,11 +926,11 @@ if not inside:
     print(f"FAIL: scaled-frame content rect {inner} is not inside the frame rect {frame}")
     sys.exit(1)
 PY
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" \
+R act tap --package "$LINKED_ID" \
   --css "#scaled-frame >>> #scaled-frame-button"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/frames-scaled"
-"$HOST" --target ios ui compact "$TMP/frames-scaled/snapshot.json" | grep -q "Scaled frame clicked" \
+R ui report --package "$LINKED_ID" --output "$TMP/frames-scaled"
+R ui compact "$TMP/frames-scaled/snapshot.json" | grep -q "Scaled frame clicked" \
   || { echo "FAIL: a tap at the scaled frame's reported rect missed its button"; exit 1; }
 
 # The capability the per-frame reader exists for. `evaluateJavaScript` runs in the MAIN
@@ -900,15 +940,15 @@ sleep 1
 # arrives with a message FROM a frame, so the probe must already be inside, which means
 # the frame must have loaded after the probe was installed. The page's OWN button
 # re-navigates it; Reticle does not reload an app's page to widen its own reach.
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#reload-frames"
+R act activate --package "$LINKED_ID" --css "#reload-frames"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/frames-sealed"
-SEALED="$("$HOST" --target ios ui compact "$TMP/frames-sealed/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/frames-sealed"
+SEALED="$(R ui compact "$TMP/frames-sealed/snapshot.json")"
 echo "$SEALED" | grep -q "Inside sandboxed frame" \
   || { echo "FAIL: a sealed frame reloaded under the probe must be readable"; exit 1; }
 echo "$SEALED" | grep -q 'frames.sandboxFrame .*iframe:sandboxed' \
   && { echo "FAIL: a frame that WAS read must not still claim to be a wall"; exit 1; }
-"$HOST" --target ios ui node "$TMP/frames-sealed/snapshot.json" --css "#sandbox-frame >>> #sandbox-button" >/dev/null \
+R ui node "$TMP/frames-sealed/snapshot.json" --css "#sandbox-frame >>> #sandbox-button" >/dev/null \
   || { echo "FAIL: content read per-frame must resolve by its chained selector"; exit 1; }
 /usr/bin/python3 - "$TMP/frames-sealed/snapshot.json" <<'PY' || exit 1
 import json, sys
@@ -929,10 +969,10 @@ PY
 # And it must be DRIVABLE the way a real device drives web content: in-process
 # activation, routed into the frame it belongs to. A control Reticle reports and cannot
 # act on is half a capability.
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#sandbox-frame >>> #sandbox-button"
+R act activate --package "$LINKED_ID" --css "#sandbox-frame >>> #sandbox-button"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/frames-sealed-after"
-"$HOST" --target ios ui compact "$TMP/frames-sealed-after/snapshot.json" | grep -q "Sandbox clicked" \
+R ui report --package "$LINKED_ID" --output "$TMP/frames-sealed-after"
+R ui compact "$TMP/frames-sealed-after/snapshot.json" | grep -q "Sandbox clicked" \
   || { echo "FAIL: activation into a sealed frame did not fire its onclick"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -940,8 +980,8 @@ echo "== TAB BAR (SwiftUI TabView) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=tabbar
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/tabbar"
-TABBAR="$("$HOST" --target ios ui compact "$TMP/tabbar/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/tabbar"
+TABBAR="$(R ui compact "$TMP/tabbar/snapshot.json")"
 for item in Home Orders Messages Profile; do
   echo "$TABBAR" | grep -q "control \"$item\"" \
     || { echo "FAIL: expected tab bar item \"$item\" (UITabBar view walk)"; exit 1; }
@@ -963,10 +1003,10 @@ s=json.load(open("'"$TMP"'/tabbar/snapshot.json"))
 print(next(r for r,v in s["nodes"].items()
   if "Tab" in str(v.get("typeName","")) and "Button" in str(v.get("typeName",""))
   and v.get("contentDescription")=="Orders"))')"
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --ref "$ORDERS_REF"
+R act tap --package "$LINKED_ID" --ref "$ORDERS_REF"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/tabbar-orders"
-"$HOST" --target ios ui compact "$TMP/tabbar-orders/snapshot.json" | grep -q "Selected: orders" \
+R ui report --package "$LINKED_ID" --output "$TMP/tabbar-orders"
+R ui compact "$TMP/tabbar-orders/snapshot.json" | grep -q "Selected: orders" \
   || { echo "FAIL: tapping the Orders tab did not update tabbar.status"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -994,10 +1034,10 @@ unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 #
 # So the keyboard is asserted here, BEFORE anything types, and the typing that the
 # login flow needs happens after the keyboard evidence is banked.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id login.codeField
+R act tap --package "$LINKED_ID" --test-id login.codeField
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/login"
-LOGIN_COMPACT="$("$HOST" --target ios ui compact "$TMP/login/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/login"
+LOGIN_COMPACT="$(R ui compact "$TMP/login/snapshot.json")"
 echo "$LOGIN_COMPACT"
 echo "$LOGIN_COMPACT" | grep -q "keyboard: visible" \
   || { echo "FAIL: compact must lead with 'keyboard: visible' while the keyboard is up"; exit 1; }
@@ -1013,14 +1053,14 @@ echo "$LOGIN_COMPACT" | grep "login.submitButton" | grep -q "occluded-by:keyboar
 # plus a `degraded:` line on the picture that is missing it.
 echo "$LOGIN_COMPACT" | grep "window" | grep -q "pixels:unavailable" \
   || { echo "FAIL: the keyboard host window must be marked pixels:unavailable"; exit 1; }
-"$HOST" --target ios ui screenshot --package "$LINKED_ID" --output "$TMP/login-shot.png" | tee "$TMP/login-shot.txt"
+R ui screenshot --package "$LINKED_ID" --output "$TMP/login-shot.png" | tee "$TMP/login-shot.txt"
 grep -q "is not in this picture" "$TMP/login-shot.txt" \
   || { echo "FAIL: the screenshot must report the window it could not capture"; exit 1; }
 # A wait for the covered button must RESOLVE — it is targetable, and the next act
 # resolves it the same way — carrying the occlusion as a caveat plus the command
 # that clears it. Testing isVisible instead (the reason an earlier wait proposal
 # was dropped) would have turned this into a spurious failure.
-WAIT_OCCLUDED="$("$HOST" --target ios act wait --package "$LINKED_ID" --for '#login.submitButton' --timeout 3000)"
+WAIT_OCCLUDED="$(R act wait --package "$LINKED_ID" --for '#login.submitButton' --timeout 3000)"
 echo "$WAIT_OCCLUDED"
 echo "$WAIT_OCCLUDED" | grep -q "RESOLVED" \
   || { echo "FAIL: a keyboard-covered but targetable button must still be RESOLVED"; exit 1; }
@@ -1031,7 +1071,7 @@ echo "$WAIT_OCCLUDED" | grep -q "next: act hide-keyboard" \
 # The tap that used to be silent: aim at the covered button WITH the keyboard up.
 # It resolves, dispatches and reports settled — and the IME window takes the touch.
 # Android's twin assertion lives in the same section of e2e-android.sh.
-OCCLUDED_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id login.submitButton)"
+OCCLUDED_TAP="$(R act tap --package "$LINKED_ID" --test-id login.submitButton)"
 echo "$OCCLUDED_TAP"
 echo "$OCCLUDED_TAP" | grep -q "occluded:keyboard" \
   || { echo "FAIL: a tap under the keyboard must warn that the IME receives the touch"; exit 1; }
@@ -1039,12 +1079,12 @@ echo "$OCCLUDED_TAP" | grep -q "act hide-keyboard" \
   || { echo "FAIL: the obstruction warning must name the command that clears it"; exit 1; }
 
 # Dismiss in-process and confirm the settled state round-trips.
-HIDE_OUT="$("$HOST" --target ios act hide-keyboard --package "$LINKED_ID")"
+HIDE_OUT="$(R act hide-keyboard --package "$LINKED_ID")"
 echo "$HIDE_OUT"
 echo "$HIDE_OUT" | grep -Eq "wasVisible=(1|true)" \
   || { echo "FAIL: hide-keyboard must report wasVisible"; exit 1; }
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/login-hidden"
-LOGIN_AFTER="$("$HOST" --target ios ui compact "$TMP/login-hidden/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/login-hidden"
+LOGIN_AFTER="$(R ui compact "$TMP/login-hidden/snapshot.json")"
 echo "$LOGIN_AFTER" | grep -q "keyboard: hidden" \
   || { echo "FAIL: compact must report 'keyboard: hidden' after hide-keyboard"; exit 1; }
 echo "$LOGIN_AFTER" | grep "login.submitButton" | grep -q "occluded-by" \
@@ -1053,9 +1093,9 @@ echo "$LOGIN_AFTER" | grep "login.submitButton" | grep -q "occluded-by" \
 # field lost first responder to `hide-keyboard`, so re-focus it first. `type` still
 # lands its text with no software keyboard on screen — that is what the HID keyboard
 # IS — and the read-back is what proves it, not the keyboard flag.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id login.codeField
+R act tap --package "$LINKED_ID" --test-id login.codeField
 sleep 1
-TYPE_OUT="$("$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" --text "123456")"
+TYPE_OUT="$(R act type --package "$LINKED_ID" --text "123456")"
 echo "$TYPE_OUT"
 echo "$TYPE_OUT" | grep -q "text=123456" \
   || { echo "FAIL: act type did not land the code in the field, got: $TYPE_OUT"; exit 1; }
@@ -1069,45 +1109,45 @@ echo "$TYPE_OUT" | grep -q "text=123456" \
 # so the field legitimately holds one more character than the code that was typed
 # into it. Hard-coding 6 asserted the simulator's keyboard was broken (measured: it
 # passed only while the keys were suppressed, and read 7 the moment they came back).
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/login-before-clear"
-BEFORE_CLEAR="$("$HOST" --target ios ui node "$TMP/login-before-clear/snapshot.json" --test-id login.codeField \
+R ui report --package "$LINKED_ID" --output "$TMP/login-before-clear"
+BEFORE_CLEAR="$(R ui node "$TMP/login-before-clear/snapshot.json" --test-id login.codeField \
   | /usr/bin/python3 -c 'import json,sys; print(json.load(sys.stdin).get("text") or "")')"
 BEFORE_LEN="${#BEFORE_CLEAR}"
 [ "$BEFORE_LEN" -gt 0 ] \
   || { echo "FAIL: the field should hold the typed code before --clear"; exit 1; }
-CLEAR_OUT="$("$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" --test-id login.codeField --text "9999" --clear)"
+CLEAR_OUT="$(R act type --package "$LINKED_ID" --test-id login.codeField --text "9999" --clear)"
 echo "$CLEAR_OUT"
 echo "$CLEAR_OUT" | grep -q "cleared=emptied(${BEFORE_LEN}ch)" \
   || { echo "FAIL: --clear must report emptying the ${BEFORE_LEN} characters that were there; got: $CLEAR_OUT"; exit 1; }
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/login-cleared"
-"$HOST" --target ios ui compact "$TMP/login-cleared/snapshot.json" | grep "login.codeField" | grep -q "9999" \
+R ui report --package "$LINKED_ID" --output "$TMP/login-cleared"
+R ui compact "$TMP/login-cleared/snapshot.json" | grep "login.codeField" | grep -q "9999" \
   || { echo "FAIL: the field must hold exactly what was typed after --clear"; exit 1; }
 # The same field, typed the way a real DEVICE types it (no HID surface): the
 # characters go through the agent, and `--submit` fires the return-key action
 # in-process — `textFieldShouldReturn` on a UIKit field, which this screen
 # implements. The proof is the app's own status line, not the reported `via`.
-DEVICE_PATH_SUBMIT="$(RETICLE_IOS_NO_HID=1 "$HOST" --target ios --serial "$UDID" act type \
+DEVICE_PATH_SUBMIT="$(RETICLE_IOS_NO_HID=1 R act type \
   --package "$LINKED_ID" --test-id login.codeField --text "4321" --clear --submit)"
 echo "$DEVICE_PATH_SUBMIT"
 echo "$DEVICE_PATH_SUBMIT" | grep -q "via=agent insertText" \
   || { echo "FAIL: the no-HID path must type in-process, got: $DEVICE_PATH_SUBMIT"; exit 1; }
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep "login.status" | grep -q "Logged in: 4321" \
+R ui compact --live --package "$LINKED_ID" | grep "login.status" | grep -q "Logged in: 4321" \
   || { echo "FAIL: in-process --submit did not fire the field's return action"; exit 1; }
 # Put the code back for the submit assertions below.
-"$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" --test-id login.codeField --text "123456" --clear >/dev/null
+R act type --package "$LINKED_ID" --test-id login.codeField --text "123456" --clear >/dev/null
 
 # The freed button must now actually work: activate it with --verify watching the
 # status node, and confirm iOS reports the login-status text flip as a diff (the
 # iOS analogue of the Android helper's --verify; iOS previously dropped it).
-LOGIN_OUT="$("$HOST" --target ios act activate --package "$LINKED_ID" --test-id login.submitButton --verify '#login.status')"
+LOGIN_OUT="$(R act activate --package "$LINKED_ID" --test-id login.submitButton --verify '#login.status')"
 echo "$LOGIN_OUT"
 echo "$LOGIN_OUT" | grep -Eq "verify #login.status: changed" \
   || { echo "FAIL: iOS --verify did not report the login.status change"; exit 1; }
 echo "$LOGIN_OUT" | grep -q "Logged in: 123456" \
   || { echo "FAIL: iOS --verify diff did not capture the 'Logged in: 123456' status text"; exit 1; }
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/login-done"
-"$HOST" --target ios ui compact "$TMP/login-done/snapshot.json" | grep -q "Logged in: 123456" \
+R ui report --package "$LINKED_ID" --output "$TMP/login-done"
+R ui compact "$TMP/login-done/snapshot.json" | grep -q "Logged in: 123456" \
   || { echo "FAIL: submit after hide-keyboard did not log in"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -1120,13 +1160,13 @@ echo "== OVERLAY WINDOW (a real second UIWindow occludes what is beneath) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=overlayWindow
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/overlay-before"
-"$HOST" --target ios ui compact "$TMP/overlay-before/snapshot.json" | grep "overlay.covered" | grep -q "occluded-by" \
+R ui report --package "$LINKED_ID" --output "$TMP/overlay-before"
+R ui compact "$TMP/overlay-before/snapshot.json" | grep "overlay.covered" | grep -q "occluded-by" \
   && { echo "FAIL: nothing should be occluded before the overlay window exists"; exit 1; }
-"$HOST" --target ios act activate --package "$LINKED_ID" --test-id overlay.trigger
+R act activate --package "$LINKED_ID" --test-id overlay.trigger
 sleep 2
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/overlay-up"
-OVERLAY="$("$HOST" --target ios ui compact "$TMP/overlay-up/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/overlay-up"
+OVERLAY="$(R ui compact "$TMP/overlay-up/snapshot.json")"
 echo "$OVERLAY"
 echo "$OVERLAY" | grep "overlay.covered" | grep -q "occluded-by" \
   || { echo "FAIL: a control under an overlay UIWindow must be reported occluded-by"; exit 1; }
@@ -1134,16 +1174,16 @@ echo "$OVERLAY" | grep -q "overlay.label" \
   || { echo "FAIL: the overlay window's own content must be captured"; exit 1; }
 # And the act path must say the same thing the read path does: a tap aimed at the
 # covered control resolves fine and is taken by the overlay window above it.
-COVERED_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id overlay.covered)"
+COVERED_TAP="$(R act tap --package "$LINKED_ID" --test-id overlay.covered)"
 echo "$COVERED_TAP"
 echo "$COVERED_TAP" | grep -q "occluded:window" \
   || { echo "FAIL: a tap under an overlay UIWindow must warn that the window takes the touch"; exit 1; }
 # The overlay's own button is reachable by label even though window scoping now
 # applies — and dismissing it must clear the occlusion.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --label "Dismiss overlay"
+R act tap --package "$LINKED_ID" --label "Dismiss overlay"
 sleep 2
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/overlay-gone"
-GONE="$("$HOST" --target ios ui compact "$TMP/overlay-gone/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/overlay-gone"
+GONE="$(R ui compact "$TMP/overlay-gone/snapshot.json")"
 echo "$GONE" | grep -q "Overlay dismissed" \
   || { echo "FAIL: tapping the overlay's dismiss button did not land"; exit 1; }
 echo "$GONE" | grep "overlay.covered" | grep -q "occluded-by" \
@@ -1164,10 +1204,10 @@ HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 # Raise the alert. The trigger is a UIButton, so in-process activation works
 # (no HID needed) — the same path that works on a real device.
-"$HOST" --target ios act activate --package "$LINKED_ID" --test-id dialog.trigger
+R act activate --package "$LINKED_ID" --test-id dialog.trigger
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/dialog"
-DIALOG_COMPACT="$("$HOST" --target ios ui compact "$TMP/dialog/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/dialog"
+DIALOG_COMPACT="$(R ui compact "$TMP/dialog/snapshot.json")"
 echo "$DIALOG_COMPACT"
 echo "$DIALOG_COMPACT" | grep -q "Delete account?" \
   || { echo "FAIL: alert title 'Delete account?' not captured"; exit 1; }
@@ -1193,23 +1233,23 @@ echo "$DIALOG_COMPACT" | grep -q '"Cancel"' \
 # not "the view is hit-testable yet". Android's popup case is the one it fixes (see
 # the PopupMenu note in scripts/e2e-android.sh). Asserted here so the flag's iOS path
 # has coverage, and so this distinction is not quietly forgotten.
-DIALOG_TAP="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --label "Delete" --settle)"
+DIALOG_TAP="$(R act tap --package "$LINKED_ID" --label "Delete" --settle)"
 echo "$DIALOG_TAP"
 echo "$DIALOG_TAP" | grep -q "settled=true" \
   || { echo "FAIL: tap --settle must report the settled position on iOS, got: $DIALOG_TAP"; exit 1; }
 # ...and it must refuse a raw point rather than pretend it waited for one.
-SETTLE_ERR="$("$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --point 100,100 --settle 2>&1 || true)"
+SETTLE_ERR="$(R act tap --package "$LINKED_ID" --point 100,100 --settle 2>&1 || true)"
 echo "$SETTLE_ERR" | grep -q "settle needs a selector" \
   || { echo "FAIL: --settle with --point must be refused, got: $SETTLE_ERR"; exit 1; }
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/dialog-done"
-DIALOG_AFTER="$("$HOST" --target ios ui compact "$TMP/dialog-done/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/dialog-done"
+DIALOG_AFTER="$(R ui compact "$TMP/dialog-done/snapshot.json")"
 echo "$DIALOG_AFTER" | grep -q "Deleted" \
   || { echo "FAIL: HID tap on 'Delete' did not land (dialog.status never became Deleted)"; exit 1; }
 echo "$DIALOG_AFTER" | grep -q "Delete account?" \
   && { echo "FAIL: alert still present after tapping Delete (it should be dismissed)"; exit 1; }
 # App-authored log bridge: the dialog logs must surface through /logs.
-DIALOG_LOGS="$("$HOST" --target ios debug logs --package "$LINKED_ID")"
+DIALOG_LOGS="$(R debug logs --package "$LINKED_ID")"
 echo "$DIALOG_LOGS" | grep -q "dialog_opened" \
   || { echo "FAIL: expected dialog_opened in the app log bridge"; exit 1; }
 echo "$DIALOG_LOGS" | grep -q "dialog_confirmed" \
@@ -1224,10 +1264,10 @@ echo "== LOTTIE DIALOG (native, with a real Lottie animation view) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=lottieDialog
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios act activate --package "$LINKED_ID" --test-id lottieDialog.trigger
+R act activate --package "$LINKED_ID" --test-id lottieDialog.trigger
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/lottie"
-LOTTIE_COMPACT="$("$HOST" --target ios ui compact "$TMP/lottie/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/lottie"
+LOTTIE_COMPACT="$(R ui compact "$TMP/lottie/snapshot.json")"
 echo "$LOTTIE_COMPACT"
 echo "$LOTTIE_COMPACT" | grep -q "Please wait" \
   || { echo "FAIL: lottie dialog title 'Please wait' not captured"; exit 1; }
@@ -1238,12 +1278,12 @@ echo "$LOTTIE_COMPACT" | grep -q "lottieDialog.animation" \
 echo "$LOTTIE_COMPACT" | grep "lottieDialog.done" | grep -q 'button' \
   || { echo "FAIL: lottie dialog 'Done' button not captured"; exit 1; }
 # The button must land: Done dismisses and flips lottieDialog.status to "Done".
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id lottieDialog.done
+R act tap --package "$LINKED_ID" --test-id lottieDialog.done
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/lottie-done"
-"$HOST" --target ios ui compact "$TMP/lottie-done/snapshot.json" | grep "lottieDialog.status" | grep -q "Done" \
+R ui report --package "$LINKED_ID" --output "$TMP/lottie-done"
+R ui compact "$TMP/lottie-done/snapshot.json" | grep "lottieDialog.status" | grep -q "Done" \
   || { echo "FAIL: tapping Done did not flip lottieDialog.status to Done"; exit 1; }
-"$HOST" --target ios debug logs --package "$LINKED_ID" | grep -q "lottie_dialog_confirmed" \
+R debug logs --package "$LINKED_ID" | grep -q "lottie_dialog_confirmed" \
   || { echo "FAIL: expected lottie_dialog_confirmed in the app log bridge"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -1255,10 +1295,10 @@ export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=webLottieDialog
 HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 wait_live "$LINKED_ID" "webLottie.trigger"
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#open-lottie"
+R act activate --package "$LINKED_ID" --css "#open-lottie"
 sleep 2
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/web-lottie"
-WEB_LOTTIE="$("$HOST" --target ios ui compact "$TMP/web-lottie/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/web-lottie"
+WEB_LOTTIE="$(R ui compact "$TMP/web-lottie/snapshot.json")"
 echo "$WEB_LOTTIE"
 echo "$WEB_LOTTIE" | grep "webLottie.dialog" | grep -q "dialog" \
   || { echo "FAIL: web lottie modal (role=dialog) not folded in"; exit 1; }
@@ -1271,10 +1311,10 @@ echo "$WEB_LOTTIE" | grep "webLottie.message" | grep -q "Processing your request
 echo "$WEB_LOTTIE" | grep "webLottie.done" | grep -q 'button' \
   || { echo "FAIL: web lottie 'Done' button not captured"; exit 1; }
 # The DOM button must land: #lottie-done sets #web-status to "Done".
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#lottie-done"
+R act activate --package "$LINKED_ID" --css "#lottie-done"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/web-lottie-done"
-"$HOST" --target ios ui compact "$TMP/web-lottie-done/snapshot.json" | grep "webLottie.status" | grep -q "Done" \
+R ui report --package "$LINKED_ID" --output "$TMP/web-lottie-done"
+R ui compact "$TMP/web-lottie-done/snapshot.json" | grep "webLottie.status" | grep -q "Done" \
   || { echo "FAIL: tapping the web lottie 'Done' button did not update the status"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -1290,17 +1330,17 @@ export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=webDomBlocked
 HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 wait_live "$LINKED_ID" "jsDialog.busyButton"
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/dom-ok"
-"$HOST" --target ios ui compact "$TMP/dom-ok/snapshot.json" | grep -q "jsDialog.busyButton" \
+R ui report --package "$LINKED_ID" --output "$TMP/dom-ok"
+R ui compact "$TMP/dom-ok/snapshot.json" | grep -q "jsDialog.busyButton" \
   || { echo "FAIL: expected the page's DOM nodes before blocking its JS thread"; exit 1; }
 # Block the page's JS thread, then capture while it is blocked.
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --css "#js-busy"
+R act tap --package "$LINKED_ID" --css "#js-busy"
 START="$(date +%s)"
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/dom-blocked"
+R ui report --package "$LINKED_ID" --output "$TMP/dom-blocked"
 ELAPSED=$(( $(date +%s) - START ))
 [ "$ELAPSED" -lt 20 ] \
   || { echo "FAIL: capture took ${ELAPSED}s with the page's JS blocked — degrade, don't block"; exit 1; }
-DOM_BLOCKED="$("$HOST" --target ios ui compact "$TMP/dom-blocked/snapshot.json")"
+DOM_BLOCKED="$(R ui compact "$TMP/dom-blocked/snapshot.json")"
 echo "$DOM_BLOCKED"
 echo "$DOM_BLOCKED" | grep -q "dom:unavailable" \
   || { echo "FAIL: an unreadable DOM must be reported as dom:unavailable"; exit 1; }
@@ -1311,8 +1351,8 @@ echo "$DOM_BLOCKED" | grep -q "domBlocked.status" \
   || { echo "FAIL: native content next to the web view must still be captured"; exit 1; }
 # Once the loop ends the bridge answers again — the marker must clear, not stick.
 wait_live "$LINKED_ID" "Busy done"
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/dom-back"
-DOM_BACK="$("$HOST" --target ios ui compact "$TMP/dom-back/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/dom-back"
+DOM_BACK="$(R ui compact "$TMP/dom-back/snapshot.json")"
 echo "$DOM_BACK" | grep -q "Busy done" \
   || { echo "FAIL: the page's JS did not finish / DOM never came back"; exit 1; }
 echo "$DOM_BACK" | grep -q "dom:unavailable" \
@@ -1327,10 +1367,10 @@ export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=webComponentDialog
 HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 wait_live "$LINKED_ID" "webComponent.trigger"
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "#open-wc"
+R act activate --package "$LINKED_ID" --css "#open-wc"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/web-comp"
-WEB_COMP="$("$HOST" --target ios ui compact "$TMP/web-comp/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/web-comp"
+WEB_COMP="$(R ui compact "$TMP/web-comp/snapshot.json")"
 echo "$WEB_COMP"
 echo "$WEB_COMP" | grep "webComponent.title" | grep -q "Delete item?" \
   || { echo "FAIL: shadow-DOM title not folded in (shadow piercing)"; exit 1; }
@@ -1341,10 +1381,10 @@ echo "$WEB_COMP" | grep "webComponent.cancel" | grep -q 'button "Cancel"' \
 echo "$WEB_COMP" | grep "webComponent.confirm" | grep -q 'button "Delete"' \
   || { echo "FAIL: shadow-DOM Delete button not folded in"; exit 1; }
 # A shadow-piercing activate must land: #wc-confirm sets #wc-status to "Deleted".
-"$HOST" --target ios act activate --package "$LINKED_ID" --css "confirm-dialog >>> #wc-confirm"
+R act activate --package "$LINKED_ID" --css "confirm-dialog >>> #wc-confirm"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/web-comp-done"
-"$HOST" --target ios ui compact "$TMP/web-comp-done/snapshot.json" | grep "webComponent.status" | grep -q "Deleted" \
+R ui report --package "$LINKED_ID" --output "$TMP/web-comp-done"
+R ui compact "$TMP/web-comp-done/snapshot.json" | grep "webComponent.status" | grep -q "Deleted" \
   || { echo "FAIL: shadow-piercing activate on Delete did not update the status"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -1357,10 +1397,10 @@ echo "== LOTTIE-ONLY DIALOG (whole dialog baked into one Lottie) =="
 export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=lottieOnlyDialog
 HOLD="$(hold_launch "$LINKED_ID")"; sleep 2
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
-"$HOST" --target ios act activate --package "$LINKED_ID" --test-id lottieOnly.trigger
+R act activate --package "$LINKED_ID" --test-id lottieOnly.trigger
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/lottie-only"
-LOTTIE_REGIONS="$("$HOST" --target ios ui regions "$TMP/lottie-only/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/lottie-only"
+LOTTIE_REGIONS="$(R ui regions "$TMP/lottie-only/snapshot.json")"
 echo "$LOTTIE_REGIONS"
 echo "$LOTTIE_REGIONS" | grep -q 'lottie "Delete item?"' \
   || { echo "FAIL: Lottie title not recovered from the model"; exit 1; }
@@ -1379,12 +1419,12 @@ for v in s["nodes"].values():
             r=g["rects"][0]; print("%d,%d" % (int(r["x"]+r["width"]/2), int(r["y"]+r["height"]/2))); sys.exit(0)' \
   "$TMP/lottie-only/snapshot.json")"
 [ -n "$DELETE_PT" ] || { echo "FAIL: could not resolve the recovered Delete region point"; exit 1; }
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --point "$DELETE_PT"
+R act tap --package "$LINKED_ID" --point "$DELETE_PT"
 sleep 1
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/lottie-only-done"
-"$HOST" --target ios ui compact "$TMP/lottie-only-done/snapshot.json" | grep "lottieOnly.status" | grep -q "Deleted" \
+R ui report --package "$LINKED_ID" --output "$TMP/lottie-only-done"
+R ui compact "$TMP/lottie-only-done/snapshot.json" | grep "lottieOnly.status" | grep -q "Deleted" \
   || { echo "FAIL: tapping the recovered Lottie 'Delete' position did not fire the in-canvas callback"; exit 1; }
-"$HOST" --target ios debug logs --package "$LINKED_ID" | grep -q "lottie_only_choice" \
+R debug logs --package "$LINKED_ID" | grep -q "lottie_only_choice" \
   || { echo "FAIL: expected lottie_only_choice in the app log bridge"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
@@ -1398,12 +1438,12 @@ export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=swiftui
 HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 wait_live "$LINKED_ID" "swiftui.nickname"
-IME_OUT="$("$HOST" --target ios --serial "$UDID" act type --package "$LINKED_ID" \
+IME_OUT="$(R act type --package "$LINKED_ID" \
   --test-id swiftui.nickname --clear --text "abc123 xyz")"
 echo "$IME_OUT"
 echo "$IME_OUT" | grep -q "textLanded=exact" \
   || { echo "FAIL: the typed text must end up in the field verbatim, got: $IME_OUT"; exit 1; }
-"$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep -q 'Nickname: abc123 xyz' \
+R ui compact --live --package "$LINKED_ID" | grep -q 'Nickname: abc123 xyz' \
   || { echo "FAIL: the app's own echo must show the text verbatim"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 xcrun simctl keyboard "$UDID" en_US
@@ -1413,8 +1453,8 @@ PORT="$(/usr/bin/python3 -c 'x=0x811C9DC5
 for b in "'"$NOAGENT_ID"'".encode(): x^=b; x=(x*0x01000193)&0xFFFFFFFF
 print(8765+(x%1000))')"
 HOLD="$(hold_launch "$NOAGENT_ID" "$DYLIB" "$PORT")"; sleep 3
-"$HOST" --target ios ui report --package "$NOAGENT_ID" --output "$TMP/inject"
-"$HOST" --target ios ui compact "$TMP/inject/snapshot.json"
+R ui report --package "$NOAGENT_ID" --output "$TMP/inject"
+R ui compact "$TMP/inject/snapshot.json"
 kill "$HOLD" 2>/dev/null || true
 
 echo "== SYSTEM PERMISSION PROMPT (out of process: focus evidence) =="
@@ -1445,13 +1485,13 @@ export SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO=permission
 HOLD="$(hold_launch "$LINKED_ID")"
 unset SIMCTL_CHILD_RETICLE_SAMPLE_SCENARIO
 wait_live "$LINKED_ID" "permission.trigger"
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/permission-before"
-"$HOST" --target ios ui compact "$TMP/permission-before/snapshot.json" | grep -q "UNFOCUSED" \
+R ui report --package "$LINKED_ID" --output "$TMP/permission-before"
+R ui compact "$TMP/permission-before/snapshot.json" | grep -q "UNFOCUSED" \
   && { echo "FAIL: the app should hold focus before the prompt is raised"; exit 1; }
-"$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --test-id permission.trigger
+R act tap --package "$LINKED_ID" --test-id permission.trigger
 sleep 3
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/permission"
-PERM_COMPACT="$("$HOST" --target ios ui compact "$TMP/permission/snapshot.json")"
+R ui report --package "$LINKED_ID" --output "$TMP/permission"
+PERM_COMPACT="$(R ui compact "$TMP/permission/snapshot.json")"
 echo "$PERM_COMPACT"
 echo "$PERM_COMPACT" | head -1 | grep -q "UNFOCUSED" \
   || { echo "FAIL: compact must LEAD with the lost-focus evidence while the prompt is up"; exit 1; }
@@ -1462,14 +1502,14 @@ echo "$PERM_COMPACT" | grep "permission.trigger" | grep -q "tappable" \
 # The strongest case for the three-state outcome. permission.status genuinely has
 # not changed — but only because nobody answered a prompt this process cannot see,
 # so `absent` would be a lie an agent would act on. It must be UNKNOWABLE.
-WAIT_UNFOCUSED="$("$HOST" --target ios act wait --package "$LINKED_ID" --for '#permission.status' --text 'granted' --timeout 3000)"
+WAIT_UNFOCUSED="$(R act wait --package "$LINKED_ID" --for '#permission.status' --text 'granted' --timeout 3000)"
 echo "$WAIT_UNFOCUSED"
 echo "$WAIT_UNFOCUSED" | grep -q "UNKNOWABLE" \
   || { echo "FAIL: a wait behind another process's window must be UNKNOWABLE, never ABSENT"; exit 1; }
 echo "$WAIT_UNFOCUSED" | grep -q "reasons:.*window-unfocused" \
   || { echo "FAIL: the unknowable verdict must name the lost window focus"; exit 1; }
 set +e
-"$HOST" --target ios act wait --package "$LINKED_ID" --for '#permission.status' --text 'granted' --timeout 1500 --strict >/dev/null
+R act wait --package "$LINKED_ID" --for '#permission.status' --text 'granted' --timeout 1500 --strict >/dev/null
 WAIT_RC_UNFOCUSED=$?
 set -e
 [ "$WAIT_RC_UNFOCUSED" -eq 4 ] \
@@ -1500,9 +1540,9 @@ s = json.load(open(sys.argv[1]))["screen"]["size"]
 print("%d,%d" % (s["width"] * 0.32, s["height"] * 0.568))' "$TMP/permission/snapshot.json")"
 ANSWERED=0
 for _ in 1 2 3; do
-  "$HOST" --target ios --serial "$UDID" act tap --package "$LINKED_ID" --point "$DENY_PT" || true
+  R act tap --package "$LINKED_ID" --point "$DENY_PT" || true
   sleep 2
-  if ! "$HOST" --target ios ui compact --live --package "$LINKED_ID" | grep -q "UNFOCUSED"; then
+  if ! R ui compact --live --package "$LINKED_ID" | grep -q "UNFOCUSED"; then
     ANSWERED=1; break
   fi
 done
@@ -1510,11 +1550,11 @@ done
   || { echo "FAIL: could not answer the permission alert at $DENY_PT — focus evidence never cleared"; exit 1; }
 # ...and the app's own state proves the tap ANSWERED the alert rather than the alert
 # merely going away: the authorization callback ran with granted=false.
-"$HOST" --target ios ui report --package "$LINKED_ID" --output "$TMP/permission-answered"
-"$HOST" --target ios ui compact "$TMP/permission-answered/snapshot.json" \
+R ui report --package "$LINKED_ID" --output "$TMP/permission-answered"
+R ui compact "$TMP/permission-answered/snapshot.json" \
   | grep "permission.status" | grep -q "Prompt dismissed" \
   || { echo "FAIL: the deny tap did not reach the alert (permission.status never settled)"; exit 1; }
-"$HOST" --target ios debug logs --package "$LINKED_ID" | grep -q "permission_result" \
+R debug logs --package "$LINKED_ID" | grep -q "permission_result" \
   || { echo "FAIL: expected permission_result in the app log bridge"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
