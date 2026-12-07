@@ -552,24 +552,34 @@ its own JS thread with a bounded busy loop, which creates the identical conditio
 recovery is observable. When a JS modal *does* appear on iOS it is an
 app-presented `UIAlertController`, which the system-dialog scenario covers.
 
-## Measured environment fault: WebContent crashes on an iOS 26.3.1 simulator
+## Measured environment fault: WebContent crashes on a disk-image-mounted runtime
 
-On an iOS 26.3.1 (23D8133) simulator runtime on a macOS 27 host (2026-12), the
-`com.apple.WebKit.WebContent` process segfaults in JavaScriptCore
+On an iOS 26.3.1 (23D8133) simulator runtime mounted the old way, as a disk image
+under `/Library/Developer/CoreSimulator/Volumes/`, on a macOS 27 host (2026-12), the
+`com.apple.WebKit.WebContent` process segfaulted in JavaScriptCore
 (`JSRopeString::resolveRope` / `resolveToBuffer`, reached from `JSON.stringify` or
-`querySelector`) whenever a script resolves a concatenated string. It is not
+`querySelector`) whenever a script resolved a concatenated string. It was not
 Reticle's script: a one-line `JSON.stringify({a: 'x' + location.href})` crashed it
 3 times in 4, a literal `'plain'` 0 in 4, and Safari's own page crashed the same
-way with no agent in the app. It does not depend on host load (it reproduced at a
+way with no agent in the app. Host load was not the trigger (it reproduced at a
 load average of 4).
 
-What it looks like through Reticle: the first DOM read fails (`dom:unavailable`),
-the app's `WKWebView` comes back as `about:blank` because the app does not reload
-after its content process dies, and every later read returns an empty DOM. The DOM
-read's 0.75 s budget is not involved — the failing reads return in milliseconds —
-so widening it would change nothing. `scripts/e2e-ios.sh` lists the run's
-WebContent crash reports when it fails, so this reads as what it is. Verify web
-sections on a runtime where Safari loads a page that concatenates strings.
+The same runtime build registered as a **cryptex mount**
+(`/private/var/run/com.apple.security.cryptexd/mnt/`, the registration
+`xcodebuild -downloadPlatform iOS` creates) did not crash: the same Safari page ran
+cleanly 4 times in 4 with either Xcode's `simctl`, and the full
+`scripts/e2e-ios.sh` passed on this branch and on `main`. `xcrun simctl runtime
+list` shows which registration is live; the disk-image one is then listed as
+`Unusable - Cryptex Mount Preferred`. CJK glyphs rendered as missing-glyph boxes
+under both mounts — a separate, cosmetic runtime fault.
+
+What the crash looks like through Reticle: the first DOM read fails
+(`dom:unavailable`), the app's `WKWebView` comes back as `about:blank` because the
+app does not reload after its content process dies, and every later read returns
+an empty DOM. The DOM read's 0.75 s budget is not involved — the failing reads
+return in milliseconds — so widening it would change nothing. `scripts/e2e-ios.sh`
+lists the run's WebContent crash reports when it fails, so this reads as what it
+is.
 
 ## Windows are `kind = .window`
 

@@ -43,8 +43,9 @@ R() { "$HOST" --target ios --serial "$UDID" "$@"; }
 
 # On failure, say what the host and the simulator's WebKit were doing. A WebContent
 # process that crashes leaves the page blank and every later DOM read empty or
-# `dom:unavailable` — measured on an iOS 26.3.1 runtime, where its JSC segfaults
-# resolving a rope string (Safari's own pages too, with no agent involved). That
+# `dom:unavailable` — measured on a disk-image-mounted iOS 26.3.1 runtime, where its
+# JSC segfaults resolving a rope string (Safari's own pages too, with no agent
+# involved; see docs/ios.md). That
 # reads exactly like a capture problem unless the crash reports are next to it.
 STARTED="$(date +%Y-%m-%d-%H%M%S)"
 echo "== load average at start: $(sysctl -n vm.loadavg) =="
