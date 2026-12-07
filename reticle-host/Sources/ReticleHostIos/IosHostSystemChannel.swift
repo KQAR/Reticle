@@ -172,20 +172,76 @@ public struct IosHostSystemChannel: Sendable {
     }
 
     private func answerAndReadBack(_ text: String, before: HostAXTree, into result: inout HostTypeResult) throws {
-        var after = try readTree()
-        if after.overlayIsUp {
-            let buttons = after.frontButtons()
-            guard let allow = buttons.first(where: { Self.allowPasteLabels.contains($0.label ?? "") }),
-                  let f = allow.frame, let screen = after.screenSize,
-                  let (nx, ny) = HostAXTree.normalize(x: f.x + f.width / 2, y: f.y + f.height / 2, screen: screen)
-            else {
-                result.refusal = "a system modal that is not the paste prompt came up; nothing was answered"
-                result.available = buttons.compactMap(\.label)
-                return
+        try Self.answerPastePrompt(
+            text, before: before, into: &result,
+            read: readTree,
+            tap: { _ = try call(["tap", String($0), String($1)]) },
+            now: Date.init,
+            sleep: { Thread.sleep(forTimeInterval: $0) }
+        )
+    }
+
+    /// Bounds for answering the paste prompt, measured on iOS 27.0.1 over USB: a
+    /// first touch on a freshly raised prompt is sometimes not acted on (it stayed
+    /// fully up for 3+ s), while a second one ~1.2 s later took it down and the app
+    /// was back in front on the next read. A walk read takes 40–190 ms.
+    static let promptRetapAfter: TimeInterval = 1.0
+    static let promptMaxTaps = 3
+    static let promptDeadline: TimeInterval = 8
+    static let promptPoll: TimeInterval = 0.15
+
+    /// Answer the paste prompt if it is up, then wait until it is GONE and the app
+    /// that was typed into is back in front, and only then read the field back.
+    /// Reading earlier compares the app against SpringBoard (`app-changed`), and
+    /// restoring the pasteboard earlier pulls the text out from under a paste that
+    /// is still pending. A prompt that stays up is tapped again, a bounded number
+    /// of times; whatever is on screen when the bound runs out is reported as is.
+    static func answerPastePrompt(
+        _ text: String, before: HostAXTree, into result: inout HostTypeResult,
+        read: () throws -> HostAXTree, tap: (Int, Int) throws -> Void,
+        now: () -> Date, sleep: (TimeInterval) -> Void
+    ) throws {
+        let start = now()
+        var lastTap: Date?
+        var after = try read()
+        while true {
+            let elapsed = now().timeIntervalSince(start)
+            if after.overlayIsUp {
+                let buttons = after.frontButtons()
+                if let allow = buttons.first(where: { allowPasteLabels.contains($0.label ?? "") }),
+                   let f = allow.frame, let screen = after.screenSize,
+                   let (nx, ny) = HostAXTree.normalize(x: f.x + f.width / 2, y: f.y + f.height / 2, screen: screen) {
+                    let due = lastTap.map { now().timeIntervalSince($0) >= promptRetapAfter } ?? true
+                    if due && result.promptTaps < promptMaxTaps {
+                        try tap(nx, ny)
+                        result.prompt = allow.label
+                        result.promptTaps += 1
+                        lastTap = now()
+                    } else if elapsed >= promptDeadline {
+                        result.promptStillUp = true
+                        result.refusal = "the paste prompt was still up \(Int(promptDeadline)) s in, "
+                            + "after \(result.promptTaps) taps on it"
+                        result.available = buttons.compactMap(\.label)
+                        return
+                    }
+                } else if !buttons.isEmpty || elapsed >= promptDeadline {
+                    // A modal with no controls is the prompt coming or going; one
+                    // with OTHER controls is not ours to answer.
+                    result.refusal = result.promptTaps == 0
+                        ? "a system modal that is not the paste prompt came up; nothing was answered"
+                        : "a system modal that is not the paste prompt is up after the prompt was answered"
+                    result.available = buttons.compactMap(\.label)
+                    return
+                }
+            } else if after.frontBundle == before.frontBundle {
+                break
+            } else if elapsed >= promptDeadline {
+                result.refusal = "\(before.frontBundle ?? "the app") was not back in front \(Int(promptDeadline)) s in "
+                    + "(\(after.frontBundle ?? "an unidentified app") is)"
+                break
             }
-            _ = try call(["tap", String(nx), String(ny)])
-            result.prompt = allow.label
-            after = try readTree()
+            sleep(promptPoll)
+            after = try read()
         }
         result.readback = HostAXTree.typed(text, before: before, after: after)
     }
@@ -471,8 +527,12 @@ public struct HostTypeResult: Sendable {
     public var app: String?
     public var refusal: String?
     public var available: [String] = []
-    /// The paste prompt's button that was answered, when one came up.
+    /// The paste prompt's button that was tapped, when one came up.
     public var prompt: String?
+    /// How many times it was tapped: a first touch on it is sometimes not acted on.
+    public var promptTaps = 0
+    /// The prompt was still up when the bound ran out.
+    public var promptStillUp = false
     /// `restored`, `cleared` (it held nothing that can be written back),
     /// or `restore-failed`.
     public var pasteboard: String?
@@ -486,7 +546,10 @@ public struct HostTypeResult: Sendable {
                 + (available.isEmpty ? "" : " available=[\(available.joined(separator: ", "))]")
         }
         var line = "dispatched via=paste process=\(app ?? "?")"
-        if let prompt { line += " prompt=answered:\(prompt)" }
+        if let prompt {
+            line += " prompt=\(promptStillUp ? "still-up" : "answered"):\(prompt)"
+            if promptTaps > 1 { line += " promptTaps=\(promptTaps)" }
+        }
         if let r = readback {
             line += " textLanded=\(r.landed)"
             if let f = r.field { line += " field=\(f)" }

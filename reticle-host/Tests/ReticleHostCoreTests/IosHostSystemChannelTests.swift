@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 @testable import ReticleHostIos
 import ReticleHostShared
@@ -145,6 +146,73 @@ struct IosHostSystemChannelTests {
         // Only labels changed: no value moved, so nothing claims the text landed.
         let r = HostAXTree.typed("a", before: try app(field: "", other: "Taps: 0"), after: try app(field: "", other: "Taps: 1"))
         #expect(r.landed == "none")
+    }
+
+    private func pastePrompt(buttons: [String] = ["Don't Allow Paste", "Allow Paste"]) throws -> HostAXTree {
+        var rest: [String: [String: Any]] = ["2": node(48, "Title")]
+        for (i, label) in buttons.enumerated() {
+            rest["\(i + 3)"] = node(9, label, frame: [70 + Double(i) * 148, 491, 140, 48])
+        }
+        return try tree(bundle: "com.apple.springboard",
+                        root: node(1, " ", children: ["2"] + buttons.indices.map { "\($0 + 3)" }, frame: [0, 0, 428, 926]),
+                        rest)
+    }
+
+    private func homeScreen() throws -> HostAXTree {
+        try tree(bundle: "com.apple.springboard", root: node(1, children: ["2"], frame: [0, 0, 428, 926]),
+                 ["2": node(HostAXTree.iconType, "Settings")])
+    }
+
+    /// Runs the paste-prompt loop against scripted reads on a fake clock: each
+    /// poll advances it, and the last read repeats once the script runs out.
+    private func answer(_ reads: [HostAXTree]) throws -> (HostTypeResult, taps: [Double]) {
+        var clock = Date(timeIntervalSince1970: 0)
+        var queue = reads[...]
+        var taps: [Double] = []
+        var result = HostTypeResult(dispatched: true)
+        try IosHostSystemChannel.answerPastePrompt(
+            "abc", before: try app(field: "x"), into: &result,
+            read: { queue.count > 1 ? queue.removeFirst() : queue.first! },
+            tap: { _, _ in taps.append(clock.timeIntervalSince1970) },
+            now: { clock }, sleep: { clock += $0 })
+        return (result, taps)
+    }
+
+    /// Measured: the first touch on a fresh paste prompt was not acted on and the
+    /// prompt stayed up; a second one took it down. The text is read back only
+    /// once the app is in front again, never against SpringBoard.
+    @Test func aPromptThatIgnoresTheFirstTapIsTappedAgainAndTheAppAwaited() throws {
+        let up = try pastePrompt()
+        let going = try pastePrompt(buttons: [])
+        let (r, taps) = try answer(Array(repeating: up, count: 8) + [going, try app(field: "xabc")])
+        #expect(taps.count == 2)
+        #expect(taps[1] - taps[0] >= IosHostSystemChannel.promptRetapAfter)
+        #expect(r.readback == .init(landed: "exact", field: "swiftui.nickname", before: "x", after: "xabc"))
+        #expect(r.refusal == nil)
+        #expect(r.describe.contains("prompt=answered:Allow Paste promptTaps=2 textLanded=exact"))
+    }
+
+    @Test func aPromptThatNeverGoesIsReportedStillUpAfterBoundedTaps() throws {
+        let (r, taps) = try answer([try pastePrompt()])
+        #expect(taps.count == IosHostSystemChannel.promptMaxTaps)
+        #expect(r.readback == nil)
+        #expect(r.describe.contains("prompt=still-up:Allow Paste"))
+        #expect(r.refusal?.contains("still up") == true)
+    }
+
+    @Test func noPromptIsReadBackAtOnceAndAnotherModalIsNotAnswered() throws {
+        let (plain, none) = try answer([try app(field: "xabc")])
+        #expect(none.isEmpty && plain.prompt == nil && plain.readback?.landed == "exact")
+        let (other, untapped) = try answer([try pastePrompt(buttons: ["Later", "Settings"])])
+        #expect(untapped.isEmpty)
+        #expect(other.refusal?.contains("not the paste prompt") == true)
+        #expect(other.available == ["Later", "Settings"])
+    }
+
+    @Test func anAppThatDoesNotComeBackIsReportedNotReadAgainstSpringBoard() throws {
+        let (r, _) = try answer([try pastePrompt(), try pastePrompt(buttons: []), try homeScreen()])
+        #expect(r.readback?.landed == "unreadable:app-changed")
+        #expect(r.refusal?.contains("was not back in front") == true)
     }
 
     /// Which read answered is carried through to the observation, with why the
