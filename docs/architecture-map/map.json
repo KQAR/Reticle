@@ -69,7 +69,7 @@
       "kind": "swift-target",
       "layer": "host",
       "sub": "shared act orchestration",
-      "detail": "The platform-neutral act loops: WaitRunner, ActionTraceWriter + ActionTraceDiff, ActVerify, ActTargeting (resolve / reach / DOM landing), ActTap (a tap's settle confirm and its evidence) and ScrollTo. A platform injects only closures — fetch a snapshot, capture a trace side, tap, drag — so iOS and Android share one implementation: wait, tap, verify and the trace already for both; scroll-to / wheel / type as the rest of #326 lands. Kept out of ReticleProtocol because the iOS agent links that library.",
+      "detail": "The platform-neutral act loops: WaitRunner, ActionTraceWriter + ActionTraceDiff, ActVerify, ActTargeting (resolve / reach / DOM landing), ActTap (a tap's settle confirm and its evidence), ScrollTo and ReadList (ui read-list). A platform injects only closures — fetch a snapshot, capture a trace side, tap, drag — so iOS and Android share one implementation: wait, tap, verify and the trace already for both; scroll-to / wheel / type as the rest of #326 lands. Kept out of ReticleProtocol because the iOS agent links that library.",
       "x": 555,
       "y": 258,
       "w": 190,

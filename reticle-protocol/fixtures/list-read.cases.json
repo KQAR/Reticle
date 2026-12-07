@@ -1,0 +1,1100 @@
+{
+  "$comment": "Authoritative cases for `ui read-list` - read by the Swift ReticleProtocol ListReadContractTests suite. ReticleProtocol's ListRead is the only implementation; the host runs the read for both platforms. What the cases pin: a screen's lines are the deepest text-bearing nodes inside the container's frame, in document order; two screens join on a contiguous overlap matched on text (+ test id) AND on geometry - every kept row must have moved by one consistent forward distance, because a recycler reuses its views (identity says nothing) and two rows may share a label (text alone has more than one answer); when more than one overlap survives, or labels match with inconsistent shifts, the join says `ambiguous` rather than picking quietly; `complete` needs the container's own travel report to say the end was reached AND every seam clean AND every page settled - anything else that is not a clean budget stop (`partial`) is `unknowable`.",
+  "items": [
+    {
+      "name": "leaf text lines inside the container: own text of the scroll host ignored, a hidden subtree and a node outside its frame left out, a label and its accessibility element over one place read once, a row's test id inherited by its text, and the scroll host's own scroll indicator (labelled on iOS) never read as a line",
+      "container": "list",
+      "direction": "down",
+      "snapshot": {
+        "schemaVersion": 1,
+        "capturedAtMillis": 1719400000000,
+        "platform": "android",
+        "screen": {
+          "size": {
+            "width": 400,
+            "height": 800
+          },
+          "density": 1.0,
+          "fontScale": 1.0
+        },
+        "rootRef": "r0",
+        "nodes": {
+          "r0": {
+            "ref": "r0",
+            "kind": "application",
+            "typeName": "android.app.Application",
+            "children": [
+              "w1"
+            ],
+            "isVisible": true
+          },
+          "w1": {
+            "ref": "w1",
+            "kind": "window",
+            "typeName": "DecorView",
+            "children": [
+              "list"
+            ],
+            "parentRef": "r0",
+            "frame": {
+              "x": 0,
+              "y": 0,
+              "width": 400,
+              "height": 800
+            },
+            "isVisible": true
+          },
+          "list": {
+            "ref": "list",
+            "kind": "view",
+            "typeName": "RecyclerView",
+            "children": [
+              "row0",
+              "row1",
+              "lbl1",
+              "hidden",
+              "off",
+              "bar"
+            ],
+            "parentRef": "w1",
+            "frame": {
+              "x": 0,
+              "y": 100,
+              "width": 400,
+              "height": 500
+            },
+            "testId": "list.rows",
+            "text": "Row 0 Row 1",
+            "scroll": {
+              "canScrollDown": true
+            },
+            "isVisible": true
+          },
+          "row0": {
+            "ref": "row0",
+            "kind": "view",
+            "typeName": "LinearLayout",
+            "children": [
+              "t0",
+              "s0"
+            ],
+            "parentRef": "list",
+            "frame": {
+              "x": 0,
+              "y": 100,
+              "width": 400,
+              "height": 150
+            },
+            "testId": "list.item0",
+            "isVisible": true
+          },
+          "t0": {
+            "ref": "t0",
+            "kind": "view",
+            "typeName": "TextView",
+            "children": [],
+            "parentRef": "row0",
+            "frame": {
+              "x": 0,
+              "y": 100,
+              "width": 300,
+              "height": 80
+            },
+            "text": "Row 0",
+            "isVisible": true
+          },
+          "s0": {
+            "ref": "s0",
+            "kind": "view",
+            "typeName": "TextView",
+            "children": [],
+            "parentRef": "row0",
+            "frame": {
+              "x": 300,
+              "y": 100,
+              "width": 100,
+              "height": 80
+            },
+            "contentDescription": "  subtitle  ",
+            "isVisible": true
+          },
+          "row1": {
+            "ref": "row1",
+            "kind": "axElement",
+            "typeName": "AXElement",
+            "children": [],
+            "parentRef": "list",
+            "frame": {
+              "x": 0,
+              "y": 260,
+              "width": 400,
+              "height": 150
+            },
+            "text": "Row 1",
+            "testId": "list.item1",
+            "isVisible": true
+          },
+          "lbl1": {
+            "ref": "lbl1",
+            "kind": "view",
+            "typeName": "UILabel",
+            "children": [],
+            "parentRef": "list",
+            "frame": {
+              "x": 0,
+              "y": 262,
+              "width": 400,
+              "height": 146
+            },
+            "text": "Row 1",
+            "isVisible": true
+          },
+          "hidden": {
+            "ref": "hidden",
+            "kind": "view",
+            "typeName": "TextView",
+            "children": [],
+            "parentRef": "list",
+            "frame": {
+              "x": 0,
+              "y": 420,
+              "width": 400,
+              "height": 150
+            },
+            "text": "Hidden",
+            "isVisible": false
+          },
+          "off": {
+            "ref": "off",
+            "kind": "view",
+            "typeName": "TextView",
+            "children": [],
+            "parentRef": "list",
+            "frame": {
+              "x": 0,
+              "y": 700,
+              "width": 400,
+              "height": 150
+            },
+            "text": "Below the list",
+            "isVisible": true
+          },
+          "bar": {
+            "ref": "bar",
+            "parentRef": "list",
+            "kind": "view",
+            "typeName": "_UIScrollViewScrollIndicator",
+            "role": "container",
+            "contentDescription": "Vertical scroll bar, 5 pages",
+            "frame": {
+              "x": 395,
+              "y": 300,
+              "width": 3,
+              "height": 40
+            },
+            "children": [],
+            "isVisible": true
+          }
+        }
+      },
+      "items": [
+        [
+          "Row 0",
+          "list.item0"
+        ],
+        [
+          "subtitle",
+          "list.item0"
+        ],
+        [
+          "Row 1",
+          "list.item1"
+        ]
+      ]
+    }
+  ],
+  "join": [
+    {
+      "name": "recycler, forward: the rows kept moved one consistent distance",
+      "direction": "down",
+      "previous": [
+        {
+          "text": "Row 0",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item0"
+        },
+        {
+          "text": "Row 1",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item1"
+        },
+        {
+          "text": "Row 2",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item2"
+        },
+        {
+          "text": "Row 3",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item3"
+        },
+        {
+          "text": "Row 4",
+          "frame": {
+            "x": 0,
+            "y": 740,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item4"
+        },
+        {
+          "text": "Row 5",
+          "frame": {
+            "x": 0,
+            "y": 900,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item5"
+        }
+      ],
+      "next": [
+        {
+          "text": "Row 3",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item3"
+        },
+        {
+          "text": "Row 4",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item4"
+        },
+        {
+          "text": "Row 5",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item5"
+        },
+        {
+          "text": "Row 6",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item6"
+        },
+        {
+          "text": "Row 7",
+          "frame": {
+            "x": 0,
+            "y": 740,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item7"
+        },
+        {
+          "text": "Row 8",
+          "frame": {
+            "x": 0,
+            "y": 900,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item8"
+        }
+      ],
+      "status": "overlap",
+      "overlap": 3,
+      "fresh": [
+        "Row 6",
+        "Row 7",
+        "Row 8"
+      ]
+    },
+    {
+      "name": "repeated labels: a label match whose rows moved by different amounts is rejected, the consistent one kept",
+      "direction": "down",
+      "previous": [
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 250,
+            "width": 400,
+            "height": 150
+          }
+        }
+      ],
+      "next": [
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 300,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Last",
+          "frame": {
+            "x": 0,
+            "y": 450,
+            "width": 400,
+            "height": 150
+          }
+        }
+      ],
+      "status": "overlap",
+      "overlap": 1,
+      "fresh": [
+        "Item",
+        "Last"
+      ]
+    },
+    {
+      "name": "identical rows: two overlaps fit with two different shifts, so the join says ambiguous instead of choosing",
+      "direction": "down",
+      "previous": [
+        {
+          "text": "Header",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 250,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 400,
+            "width": 400,
+            "height": 150
+          }
+        }
+      ],
+      "next": [
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Item",
+          "frame": {
+            "x": 0,
+            "y": 250,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "Footer",
+          "frame": {
+            "x": 0,
+            "y": 400,
+            "width": 400,
+            "height": 150
+          }
+        }
+      ],
+      "status": "ambiguous",
+      "overlap": 2,
+      "fresh": [
+        "Footer"
+      ]
+    },
+    {
+      "name": "labels match but the rows moved apart (a relayout, not a scroll): ambiguous",
+      "direction": "down",
+      "previous": [
+        {
+          "text": "A",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "B",
+          "frame": {
+            "x": 0,
+            "y": 250,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "C",
+          "frame": {
+            "x": 0,
+            "y": 400,
+            "width": 400,
+            "height": 150
+          }
+        }
+      ],
+      "next": [
+        {
+          "text": "B",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "C",
+          "frame": {
+            "x": 0,
+            "y": 200,
+            "width": 400,
+            "height": 150
+          }
+        },
+        {
+          "text": "D",
+          "frame": {
+            "x": 0,
+            "y": 400,
+            "width": 400,
+            "height": 150
+          }
+        }
+      ],
+      "status": "ambiguous",
+      "overlap": 2,
+      "fresh": [
+        "D"
+      ]
+    },
+    {
+      "name": "nothing in common: a gap, lines between the screens may be missing",
+      "direction": "down",
+      "previous": [
+        {
+          "text": "Row 0",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item0"
+        },
+        {
+          "text": "Row 1",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item1"
+        },
+        {
+          "text": "Row 2",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item2"
+        },
+        {
+          "text": "Row 3",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item3"
+        }
+      ],
+      "next": [
+        {
+          "text": "Row 10",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item10"
+        },
+        {
+          "text": "Row 11",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item11"
+        },
+        {
+          "text": "Row 12",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item12"
+        },
+        {
+          "text": "Row 13",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item13"
+        }
+      ],
+      "status": "gap",
+      "overlap": 0,
+      "fresh": [
+        "Row 10",
+        "Row 11",
+        "Row 12",
+        "Row 13"
+      ]
+    },
+    {
+      "name": "same lines in the same places: the drag did not move the list",
+      "direction": "down",
+      "previous": [
+        {
+          "text": "Row 50",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item50"
+        },
+        {
+          "text": "Row 51",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item51"
+        },
+        {
+          "text": "Row 52",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item52"
+        },
+        {
+          "text": "Row 53",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item53"
+        },
+        {
+          "text": "Row 54",
+          "frame": {
+            "x": 0,
+            "y": 740,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item54"
+        },
+        {
+          "text": "Row 55",
+          "frame": {
+            "x": 0,
+            "y": 900,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item55"
+        }
+      ],
+      "next": [
+        {
+          "text": "Row 50",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item50"
+        },
+        {
+          "text": "Row 51",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item51"
+        },
+        {
+          "text": "Row 52",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item52"
+        },
+        {
+          "text": "Row 53",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item53"
+        },
+        {
+          "text": "Row 54",
+          "frame": {
+            "x": 0,
+            "y": 740,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item54"
+        },
+        {
+          "text": "Row 55",
+          "frame": {
+            "x": 0,
+            "y": 900,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item55"
+        }
+      ],
+      "status": "unmoved",
+      "overlap": 6,
+      "fresh": []
+    },
+    {
+      "name": "reading up: the new lines are above, the overlap is the previous screen's head",
+      "direction": "up",
+      "previous": [
+        {
+          "text": "Row 10",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item10"
+        },
+        {
+          "text": "Row 11",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item11"
+        },
+        {
+          "text": "Row 12",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item12"
+        },
+        {
+          "text": "Row 13",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item13"
+        },
+        {
+          "text": "Row 14",
+          "frame": {
+            "x": 0,
+            "y": 740,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item14"
+        },
+        {
+          "text": "Row 15",
+          "frame": {
+            "x": 0,
+            "y": 900,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item15"
+        }
+      ],
+      "next": [
+        {
+          "text": "Row 7",
+          "frame": {
+            "x": 0,
+            "y": 100,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item7"
+        },
+        {
+          "text": "Row 8",
+          "frame": {
+            "x": 0,
+            "y": 260,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item8"
+        },
+        {
+          "text": "Row 9",
+          "frame": {
+            "x": 0,
+            "y": 420,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item9"
+        },
+        {
+          "text": "Row 10",
+          "frame": {
+            "x": 0,
+            "y": 580,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item10"
+        },
+        {
+          "text": "Row 11",
+          "frame": {
+            "x": 0,
+            "y": 740,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item11"
+        },
+        {
+          "text": "Row 12",
+          "frame": {
+            "x": 0,
+            "y": 900,
+            "width": 400,
+            "height": 150
+          },
+          "testId": "list.item12"
+        }
+      ],
+      "status": "overlap",
+      "overlap": 3,
+      "fresh": [
+        "Row 7",
+        "Row 8",
+        "Row 9"
+      ]
+    },
+    {
+      "name": "reading right: a horizontal list joins on x",
+      "direction": "right",
+      "previous": [
+        {
+          "text": "Card 0",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        },
+        {
+          "text": "Card 1",
+          "frame": {
+            "x": 300,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        },
+        {
+          "text": "Card 2",
+          "frame": {
+            "x": 600,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        },
+        {
+          "text": "Card 3",
+          "frame": {
+            "x": 900,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        }
+      ],
+      "next": [
+        {
+          "text": "Card 2",
+          "frame": {
+            "x": 0,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        },
+        {
+          "text": "Card 3",
+          "frame": {
+            "x": 300,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        },
+        {
+          "text": "Card 4",
+          "frame": {
+            "x": 600,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        },
+        {
+          "text": "Card 5",
+          "frame": {
+            "x": 900,
+            "y": 0,
+            "width": 280,
+            "height": 150
+          }
+        }
+      ],
+      "status": "overlap",
+      "overlap": 2,
+      "fresh": [
+        "Card 4",
+        "Card 5"
+      ]
+    }
+  ],
+  "classify": [
+    {
+      "name": "end reached by the container's own report, every seam clean",
+      "stop": "end",
+      "joins": [
+        "overlap",
+        "overlap"
+      ],
+      "outcome": "complete",
+      "reasons": []
+    },
+    {
+      "name": "budget ran out on a clean read: partial, carry on with the continuation",
+      "stop": "budget",
+      "joins": [
+        "overlap"
+      ],
+      "outcome": "partial",
+      "reasons": [
+        "budget: --max-pages ran out while the list still reported travel"
+      ]
+    },
+    {
+      "name": "end reached, but one seam shared nothing: lines may be missing",
+      "stop": "end",
+      "joins": [
+        "overlap",
+        "gap"
+      ],
+      "outcome": "unknowable",
+      "reasons": [
+        "gap: page 3 shares no line with page 2, so lines between them may be missing"
+      ]
+    },
+    {
+      "name": "a drag that went nowhere while travel was still reported is not an end",
+      "stop": "unmoved",
+      "joins": [
+        "overlap"
+      ],
+      "outcome": "unknowable",
+      "reasons": [
+        "unmoved: a drag left the list where it was although it still reported travel"
+      ]
+    },
+    {
+      "name": "the container vanished after a drag",
+      "stop": "lost",
+      "joins": [],
+      "outcome": "unknowable",
+      "reasons": [
+        "lost: the container was no longer on screen after a drag"
+      ]
+    },
+    {
+      "name": "an ambiguous seam keeps a finished read from calling itself complete",
+      "stop": "end",
+      "joins": [
+        "ambiguous"
+      ],
+      "overlaps": [
+        2
+      ],
+      "outcome": "unknowable",
+      "reasons": [
+        "ambiguous: page 2's overlap with page 1 matched more than one way; 2 line(s) were removed on the largest match"
+      ]
+    },
+    {
+      "name": "a page that never settled",
+      "stop": "end",
+      "joins": [
+        "overlap",
+        "overlap"
+      ],
+      "unsettledPages": [
+        3
+      ],
+      "outcome": "unknowable",
+      "reasons": [
+        "unsettled: page 3 was still changing when it was read"
+      ]
+    },
+    {
+      "name": "began mid-list: still complete, but it says the lines above page 1 were not read",
+      "stop": "end",
+      "joins": [],
+      "fromStart": false,
+      "direction": "down",
+      "outcome": "complete",
+      "reasons": [
+        "start: the list could still scroll up when the read began, so lines before page 1 were not read"
+      ]
+    },
+    {
+      "name": "another window took input focus mid-read: stop, never drag what cannot be seen",
+      "stop": "unfocused",
+      "joins": [
+        "overlap"
+      ],
+      "outcome": "unknowable",
+      "reasons": [
+        "unfocused: another window held input focus, so the read stopped instead of dragging"
+      ]
+    }
+  ]
+}

@@ -719,6 +719,23 @@ echo "$SCROLLED" | grep -q "container=list.rows" \
 # The point it reported must still be usable by the very next command.
 R act tap --package "$PKG" --test-id list.item40 >/dev/null
 wait_compact "$PKG" "Picked row 40"
+# `ui read-list` reads the WHOLE list rather than reaching one row: the same drag
+# as scroll-to, each screen settled, adjacent screens joined on text AND a single
+# consistent shift (a recycler reuses its row views, so identity says nothing).
+# The list is mid-way down here (scroll-to left it near row 40). The absent-row
+# check drags it to the end, so it runs after this block.
+R ui read-list --package "$PKG" --container list.rows --json > "$TMP/rl-mid.json"
+python3 scripts/check_read_list.py mid-down "$TMP/rl-mid.json" || exit 1
+R ui read-list --package "$PKG" --container list.rows --direction up --json > "$TMP/rl-up.json"
+python3 scripts/check_read_list.py up "$TMP/rl-up.json" || exit 1
+# From the top: a budget stop is PARTIAL with a continuation, and the continuation
+# picks up with no line repeated or lost — together exactly Row 0..Row 59.
+R ui read-list --package "$PKG" --container list.rows --max-pages 2 --json > "$TMP/rl-p1.json"
+RL_TOKEN="$(python3 scripts/check_read_list.py partial "$TMP/rl-p1.json")" || exit 1
+R ui read-list --package "$PKG" --container list.rows --continuation "$RL_TOKEN" --json > "$TMP/rl-p2.json"
+python3 scripts/check_read_list.py whole "$TMP/rl-p1.json" "$TMP/rl-p2.json" || exit 1
+R ui read-list --package "$PKG" --container list.rows | head -3
+
 # A selector nothing in the list can satisfy must fail LOUDLY, and say the
 # container ran out of travel rather than pretending it might still appear.
 NOPE="$(R act scroll-to --package "$PKG" --test-id list.item999 2>&1 || true)"
