@@ -275,6 +275,7 @@ public enum ScreenCoverage {
                     let isDom = above.kind == .domNode
                     if isDom ? above.domPointerEventsNone() : !above.isInteractive { continue }
                     guard frame.contains(x, y) else { continue }
+                    if holdsBackingView(snapshot, of: node, in: above) { continue }
                     if frame.width * frame.height > containerArea {
                         guard isDom, above.domOutOfFlow(), above.domPaintsBackground() else { continue }
                     }
@@ -285,6 +286,39 @@ public enum ScreenCoverage {
             parent = current.parentRef.flatMap { snapshot.nodes[$0] }
         }
         return nil
+    }
+
+    /// Whether `cover` is the container of `target`'s own backing view rather than
+    /// something drawn over it: `target` is an accessibility element, and somewhere
+    /// in `cover`'s subtree sits a visible, interactive view at the element's own
+    /// frame (and, when both carry a test id, the same one).
+    ///
+    /// The capture puts a hosting view's accessibility elements BEFORE its subviews,
+    /// so every subview reads as a later sibling — an order the capture invented, not
+    /// a draw order. An element is not a view and never receives a touch itself: the
+    /// touch goes to the view that renders it. Measured on the Liquid Glass
+    /// navigation bar (iOS 26.3 simulator, sample linked against SDK 27): the SwiftUI
+    /// back button `#BackButton` [16,62 44x44] hangs under `UIKitNavigationBar` ahead
+    /// of the interactive `NavigationBarContentView`, whose subtree holds the
+    /// `_UIButtonBarButton` `#BackButton` [16,62 44x44] — and `act tap` landed while
+    /// printing `occluded:node`. A NATIVE view target is untouched by this: an
+    /// interactive view at its exact frame on top of it does take the touch.
+    static func holdsBackingView(_ snapshot: Snapshot, of target: Node, in cover: Node) -> Bool {
+        guard target.kind == .axElement, let own = target.frame else { return false }
+        func sameFrame(_ f: Rect) -> Bool {
+            abs(f.x - own.x) <= 1 && abs(f.y - own.y) <= 1
+                && abs(f.width - own.width) <= 1 && abs(f.height - own.height) <= 1
+        }
+        var seen = Set<String>()
+        func backing(_ ref: String) -> Bool {
+            guard seen.insert(ref).inserted, let n = snapshot.nodes[ref] else { return false }
+            if n.kind != .axElement, n.isVisible, n.isInteractive, let f = n.frame, sameFrame(f),
+               target.testId == nil || n.testId == nil || target.testId == n.testId {
+                return true
+            }
+            return n.children.contains(where: backing)
+        }
+        return backing(cover.ref)
     }
 
     /// `at` against a pre-built stack — sampling a screen asks this thousands of

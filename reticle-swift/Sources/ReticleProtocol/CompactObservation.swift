@@ -143,6 +143,8 @@ public struct CompactObservation: Codable, Sendable {
                               above.isVisible, consumesTouch(above) else { continue }
                         guard !insideKeyboardHost(above.ref) else { continue }
                         guard drawsAt(above, cx, cy) else { continue }
+                        // The element's own backing view, not a cover — see `ScreenCoverage.holdsBackingView`.
+                        if ScreenCoverage.holdsBackingView(snapshot, of: node, in: above) { continue }
                         if above.frame?.contains(cx, cy) == true { return above.ref }
                     }
                 }

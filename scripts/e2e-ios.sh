@@ -369,6 +369,15 @@ grep -q -- "--point" "$TMP/wait-point.err" \
   || { echo "FAIL: the --point refusal must say why; got: $(cat "$TMP/wait-point.err")"; exit 1; }
 
 R mutate --package "$LINKED_ID" --test-id checkout.payButton --property alpha --value 0.4
+# The SwiftUI back button on the Liquid Glass bar is an accessibility element listed
+# BEFORE the bar's interactive content view, which holds the button's own backing
+# view. Read as a later sibling, that container was reported drawn over the button:
+# the tap landed while warning `occluded:node` (#355). The tap must be quiet AND land.
+BACK_TAP="$(R act tap --package "$LINKED_ID" --test-id BackButton --no-delta 2>&1)"
+echo "$BACK_TAP" | grep -q "may not reach the target" \
+  && { echo "FAIL: the back button's own bar must not be reported as occluding it; got: $BACK_TAP"; exit 1; }
+R act wait --package "$LINKED_ID" --for testId=scenario.checkout --timeout 5000 | grep -q "RESOLVED" \
+  || { echo "FAIL: the back-button tap did not return to the home screen"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
 echo "== AGREEMENT regions =="

@@ -1203,6 +1203,356 @@
           }
         }
       }
+    },
+    {
+      "name": "an accessibility element is not occluded by the container of its own backing view: the capture lists a hosting view's elements before its subviews, so the Liquid Glass bar's interactive content view reads as a later sibling of the SwiftUI back button it renders (cropped from the iOS sample's checkout screen)",
+      "report": [
+        "coverage: 402x874, sampled on a 13x28 grid of 32px cells",
+        "addressable: 26 of 26 touch-relevant cell(s) (100%)",
+        "unreachable: none — every touch-relevant cell has an addressable node over it",
+        "container-only: 325 cell(s) — only a screen-sized container answers here (a selector tap on it lands on its own centre)",
+        "inert: 0 cell(s) — a node is captured there, none of it interactive",
+        "empty: 13 cell(s) — no captured node contains the point",
+        "(inert, empty and container-only cells are NOT counted as gaps: without pixels, plain content and a control the projection failed to mark are the same observation)"
+      ],
+      "points": [],
+      "obstructions": [
+        {
+          "x": 38,
+          "y": 84,
+          "targetRef": "r23"
+        }
+      ],
+      "snapshot": {
+        "schemaVersion": 1,
+        "capturedAtMillis": 1796809065115,
+        "platform": "ios",
+        "screen": {
+          "size": {
+            "width": 402,
+            "height": 874
+          },
+          "keyboard": {
+            "visible": false
+          },
+          "density": 3,
+          "fontScale": 1,
+          "interfaceStyle": "light",
+          "windowFocused": true
+        },
+        "rootRef": "r0",
+        "nodes": {
+          "r0": {
+            "ref": "r0",
+            "typeName": "UIApplication",
+            "kind": "application",
+            "children": [
+              "r1"
+            ],
+            "role": "application"
+          },
+          "r1": {
+            "parentRef": "r0",
+            "ref": "r1",
+            "children": [
+              "r22"
+            ],
+            "role": "window",
+            "frame": {
+              "y": 0,
+              "width": 402,
+              "height": 874,
+              "x": 0
+            },
+            "typeName": "UIWindow",
+            "isInteractive": true,
+            "kind": "window"
+          },
+          "r22": {
+            "testId": "Checkout",
+            "parentRef": "r1",
+            "ref": "r22",
+            "frame": {
+              "y": 62,
+              "x": 0,
+              "height": 106,
+              "width": 402
+            },
+            "role": "container",
+            "children": [
+              "r23",
+              "r29"
+            ],
+            "typeName": "SwiftUI.UIKitNavigationBar",
+            "kind": "view"
+          },
+          "r23": {
+            "testId": "BackButton",
+            "parentRef": "r22",
+            "ref": "r23",
+            "frame": {
+              "y": 62,
+              "height": 44,
+              "width": 44,
+              "x": 16
+            },
+            "role": "button",
+            "contentDescription": "Reticle Sample",
+            "text": "Reticle Sample",
+            "typeName": "SwiftUI.Button",
+            "kind": "axElement",
+            "isInteractive": true
+          },
+          "r29": {
+            "parentRef": "r22",
+            "ref": "r29",
+            "frame": {
+              "y": 62,
+              "width": 402,
+              "height": 54,
+              "x": 0
+            },
+            "role": "container",
+            "children": [
+              "r30"
+            ],
+            "typeName": "UIKit.NavigationBarContentView",
+            "kind": "view",
+            "isInteractive": true
+          },
+          "r30": {
+            "ref": "r30",
+            "parentRef": "r29",
+            "children": [
+              "r37"
+            ],
+            "role": "container",
+            "frame": {
+              "y": 62,
+              "x": 0,
+              "width": 402,
+              "height": 54
+            },
+            "typeName": "UIKit.NavigationBarTransitionContainer",
+            "kind": "view"
+          },
+          "r37": {
+            "ref": "r37",
+            "parentRef": "r30",
+            "children": [
+              "r46"
+            ],
+            "role": "container",
+            "frame": {
+              "y": 62,
+              "height": 54,
+              "width": 402,
+              "x": 0
+            },
+            "typeName": "UIKit.NavigationBarPlatterContainer",
+            "kind": "view"
+          },
+          "r46": {
+            "parentRef": "r37",
+            "ref": "r46",
+            "children": [
+              "r47"
+            ],
+            "role": "container",
+            "frame": {
+              "y": 62,
+              "x": 16,
+              "width": 44,
+              "height": 44
+            },
+            "typeName": "_UINavigationBarPlatterItemView",
+            "kind": "view"
+          },
+          "r47": {
+            "testId": "BackButton",
+            "parentRef": "r46",
+            "ref": "r47",
+            "frame": {
+              "y": 62,
+              "x": 16,
+              "height": 44,
+              "width": 44
+            },
+            "role": "control",
+            "typeName": "_UIButtonBarButton",
+            "kind": "view",
+            "isInteractive": true
+          }
+        }
+      }
+    },
+    {
+      "name": "the backing-view exemption is narrow: a cover holding a DIFFERENT control at an element's frame still obstructs it, and a native view target is never exempt, since an interactive view at its exact frame on top of it does take the touch",
+      "report": [
+        "coverage: 402x874, sampled on a 13x28 grid of 32px cells",
+        "addressable: 26 of 26 touch-relevant cell(s) (100%)",
+        "unreachable: none — every touch-relevant cell has an addressable node over it",
+        "inert: 325 cell(s) — a node is captured there, none of it interactive",
+        "empty: 13 cell(s) — no captured node contains the point",
+        "(inert, empty and container-only cells are NOT counted as gaps: without pixels, plain content and a control the projection failed to mark are the same observation)"
+      ],
+      "points": [],
+      "obstructions": [
+        {
+          "x": 364,
+          "y": 84,
+          "targetRef": "save",
+          "reason": "occluded:node",
+          "ref": "content",
+          "warning": "the touch at (364,84) may not reach the target — occluded:node: content (container) is drawn over save at this point and is itself interactive, so it consumes the touch"
+        },
+        {
+          "x": 38,
+          "y": 84,
+          "targetRef": "close",
+          "reason": "occluded:node",
+          "ref": "content",
+          "warning": "the touch at (38,84) may not reach the target — occluded:node: content (container) is drawn over close at this point and is itself interactive, so it consumes the touch"
+        }
+      ],
+      "snapshot": {
+        "schemaVersion": 1,
+        "capturedAtMillis": 1719400000000,
+        "platform": "ios",
+        "screen": {
+          "size": {
+            "width": 402,
+            "height": 874
+          },
+          "density": 3,
+          "fontScale": 1
+        },
+        "rootRef": "r0",
+        "nodes": {
+          "r0": {
+            "ref": "r0",
+            "kind": "application",
+            "typeName": "UIApplication",
+            "role": "application",
+            "children": [
+              "w1"
+            ]
+          },
+          "w1": {
+            "ref": "w1",
+            "kind": "window",
+            "typeName": "UIWindow",
+            "role": "window",
+            "frame": {
+              "x": 0,
+              "y": 0,
+              "width": 402,
+              "height": 874
+            },
+            "parentRef": "r0",
+            "children": [
+              "bar"
+            ]
+          },
+          "bar": {
+            "ref": "bar",
+            "kind": "view",
+            "typeName": "SwiftUI.UIKitNavigationBar",
+            "role": "container",
+            "frame": {
+              "x": 0,
+              "y": 62,
+              "width": 402,
+              "height": 54
+            },
+            "parentRef": "w1",
+            "children": [
+              "save",
+              "close",
+              "content"
+            ]
+          },
+          "save": {
+            "ref": "save",
+            "kind": "axElement",
+            "typeName": "SwiftUI.Button",
+            "role": "button",
+            "testId": "save",
+            "text": "Save",
+            "frame": {
+              "x": 342,
+              "y": 62,
+              "width": 44,
+              "height": 44
+            },
+            "isInteractive": true,
+            "parentRef": "bar"
+          },
+          "close": {
+            "ref": "close",
+            "kind": "view",
+            "typeName": "UIButton",
+            "role": "button",
+            "testId": "close",
+            "frame": {
+              "x": 16,
+              "y": 62,
+              "width": 44,
+              "height": 44
+            },
+            "isInteractive": true,
+            "parentRef": "bar"
+          },
+          "content": {
+            "ref": "content",
+            "kind": "view",
+            "typeName": "UIKit.NavigationBarContentView",
+            "role": "container",
+            "frame": {
+              "x": 0,
+              "y": 62,
+              "width": 402,
+              "height": 54
+            },
+            "isInteractive": true,
+            "parentRef": "bar",
+            "children": [
+              "share",
+              "closeTwin"
+            ]
+          },
+          "share": {
+            "ref": "share",
+            "kind": "view",
+            "typeName": "_UIButtonBarButton",
+            "role": "control",
+            "testId": "share",
+            "frame": {
+              "x": 342,
+              "y": 62,
+              "width": 44,
+              "height": 44
+            },
+            "isInteractive": true,
+            "parentRef": "content"
+          },
+          "closeTwin": {
+            "ref": "closeTwin",
+            "kind": "view",
+            "typeName": "_UIButtonBarButton",
+            "role": "control",
+            "testId": "close",
+            "frame": {
+              "x": 16,
+              "y": 62,
+              "width": 44,
+              "height": 44
+            },
+            "isInteractive": true,
+            "parentRef": "content"
+          }
+        }
+      }
     }
   ]
 }
