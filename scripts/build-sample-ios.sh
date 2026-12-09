@@ -21,9 +21,17 @@ TRIPLE="${ARCH}-apple-ios${DEPLOY}-simulator"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT/sample-app-ios"
 
+# The link records the SDK version (LC_BUILD_VERSION `sdk`) from clang's -isysroot or
+# $SDKROOT, never from the --sysroot SwiftPM hands it — so without this the binary
+# claims sdk == the deployment target (18.0). UIKit keys its design on that linked
+# SDK: an 18.0 binary runs with the classic, pre-Liquid-Glass look on an iOS 26
+# runtime, and the suite never sees the UI a current app ships. Only the link step:
+# exporting SDKROOT instead points the host-side (macOS) manifest build at the iOS
+# SDK and fails. Check with `vtool -show-build <binary>`.
 echo "Building $PRODUCT for $TRIPLE"
 swift build --product "$PRODUCT" \
-  --triple "$TRIPLE" --sdk "$SDK"
+  --triple "$TRIPLE" --sdk "$SDK" \
+  -Xswiftc -Xclang-linker -Xswiftc -isysroot -Xswiftc -Xclang-linker -Xswiftc "$SDK"
 
 BIN_DIR="$(swift build --product "$PRODUCT" --triple "$TRIPLE" --sdk "$SDK" --show-bin-path)"
 BIN="$BIN_DIR/$PRODUCT"
