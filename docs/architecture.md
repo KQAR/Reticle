@@ -984,6 +984,15 @@ settle confirm), before the touch. Android's tap runs in the host end to end
 reuses the trace's pre-action capture when tracing is on. A `--css` hint names the shortest unique handle (`CssHandle`), the
 same string `ui outline` prints for that node.
 
+A later interactive sibling over the target is `occluded:node` (and `occluded-by:`
+in compact) — except when the target is an accessibility element and that sibling's
+subtree holds the element's own backing view (a visible, interactive view at the
+element's frame, same test id when both carry one). The iOS capture lists a hosting
+view's elements before its subviews, so that order is the capture's, not a draw
+order. Measured on the Liquid Glass navigation bar: the SwiftUI back button read
+`occluded-by:<NavigationBarContentView>` while `act tap` on it landed (#355). A
+native view target gets no such exemption.
+
 Four rules decide a point, in this order, and each one was earned:
 
 1. **The top window layer at that point answers for it.** A stacked screen keeps the
