@@ -1028,6 +1028,16 @@ sleep 1
 R ui report --package "$LINKED_ID" --output "$TMP/tabbar-orders"
 R ui compact "$TMP/tabbar-orders/snapshot.json" | grep -q "Selected: orders" \
   || { echo "FAIL: tapping the Orders tab did not update tabbar.status"; exit 1; }
+# The same tap by --label, which is how an agent names a tab. The sample is linked
+# against the iOS 26+ SDK, so this is the Liquid Glass tab bar: each button is drawn
+# twice and its caption sits 14pt below the button's centre, inside the
+# home-indicator band where the system swallows a tap. A label that resolved to the
+# caption reported success while the tab never changed (the selector fix in #322).
+R act tap --package "$LINKED_ID" --label Messages
+sleep 1
+R ui report --package "$LINKED_ID" --output "$TMP/tabbar-messages"
+R ui compact "$TMP/tabbar-messages/snapshot.json" | grep -q "Selected: messages" \
+  || { echo "FAIL: act tap --label Messages did not switch the tab (did --label resolve to the caption?)"; exit 1; }
 kill "$HOLD" 2>/dev/null || true
 
 echo "== LOGIN keyboard trap =="
