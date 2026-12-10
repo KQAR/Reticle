@@ -288,6 +288,25 @@ struct SnapshotCapture {
     /// row has no node at all — and without this flag that is indistinguishable
     /// from an element the app doesn't have. SwiftUI's `List` and `ScrollView` are
     /// `UIScrollView`s underneath, so one check covers both.
+    /// Whether an accessibility element reads as visible. An element that IS a view
+    /// (UIKit vends its own views as elements, e.g. a navigation bar's title label)
+    /// is visible exactly when that view is, by the same chain `captureView` walks.
+    /// Measured on the list scenario: once the large title collapses, the bar still
+    /// vends the large-title `UILabel` at its old frame while the label is hidden and
+    /// its container has height 0 — read as a visible header, it surfaced as
+    /// `occluded-by:` the bar's content view (#357). Any other element keeps the
+    /// default: it has no view of its own to read.
+    static func elementVisible(_ element: NSObject) -> Bool {
+        guard let view = element as? UIView else { return true }
+        guard view.window != nil else { return false }
+        var current: UIView? = view
+        while let v = current {
+            if v.isHidden || v.alpha <= 0.01 || v.bounds.width <= 0 || v.bounds.height <= 0 { return false }
+            current = v.superview
+        }
+        return true
+    }
+
     /// Windows that merely HOST the system keyboard's remote content. Their frames
     /// are screen-sized, so they must not act as occluders — see the `kind:`
     /// comment above.
@@ -386,6 +405,7 @@ struct SnapshotCapture {
                 text: label.isEmpty ? nil : label,
                 testId: testId,
                 frame: elementFrame,
+                isVisible: SnapshotCapture.elementVisible(element),
                 isEnabled: !traits.contains(.notEnabled),
                 isInteractive: traits.contains(.button) || traits.contains(.link) || traits.contains(.adjustable),
                 custom: ["observationBackend": .text("native-accessibility")],
