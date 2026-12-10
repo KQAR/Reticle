@@ -4,6 +4,7 @@
 #import <objc/runtime.h>
 #import <malloc/malloc.h>
 #import <dlfcn.h>
+#import <xpc/xpc.h>
 #import "reticle_sim_hid.h"
 
 // Private CoreSimulator/SimulatorKit HID input for the iOS simulator.
@@ -35,6 +36,23 @@
 //
 // Everything is resolved dynamically so this links on any Xcode and degrades to
 // a clear error when a symbol/class is absent. Simulator-only; fragile by nature.
+//
+// DTUHID (preferred when the runtime has it). From CoreSimulator 1155.4 (Xcode 27)
+// a booted guest runs `dtuhidd`, a CoreDevice HID daemon, and backboardd's
+// SimulatorHID suppresses its own Indigo touch service in its favour. Our first
+// Indigo event reconnects that service, but whether backboardd then re-attaches
+// it as a digitizer is a race decided per boot. Measured on iOS 26.3.1 under
+// CoreSimulator 1174.9: 12 of 26 erased boots lost it, and every touch on such a
+// boot was then dropped until the next boot — dispatched cleanly, never in
+// backboardd's touch pipeline. (In backboardd's log: a good boot follows the
+// "Connecting dtuhidd-suppressed service due to IndigoHID event" line with
+// "digitizer attached (sender ACEFADE00000007)", a lost one never does.) The
+// warm-up services were ruled out: skipping them lost the race as often (6 of 12).
+// A touch sent to dtuhidd's own digitizer service lands on those same devices,
+// so touches and keys go there whenever its service answers, and the Indigo
+// recipe above is the fallback for runtimes that predate it. The wire format
+// (an XPC dictionary per event, normalized top-left coordinates) is the one
+// idb's DTUHID transport uses.
 
 typedef CFTypeRef (*CreateDigitizerFn)(CFAllocatorRef, uint64_t, uint32_t,
                                        uint32_t, uint32_t, uint32_t, uint32_t,
@@ -194,6 +212,110 @@ static id hid_client(NSString *udid, NSString **reason) {
     return client;
 }
 
+// ---- DTUHID: XPC to the guest's dtuhidd ----------------------------------------
+
+static NSString *const kDTUDigitizerService = @"com.apple.coredevice.feature.remote.hid.digitizer";
+typedef xpc_object_t (*EndpointFromPortFn)(mach_port_t, uint64_t, uint64_t);
+typedef xpc_connection_t (*ConnFromEndpointFn)(xpc_object_t);
+typedef void (*EnableSim2HostFn)(xpc_connection_t);
+typedef mach_port_t (*MsgSendLookup)(id, SEL, NSString *, NSError **);
+
+static xpc_object_t dtu_message(const char *type, bool barrier, xpc_object_t payload) {
+    xpc_object_t m = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_string(m, "messageType", type);
+    xpc_dictionary_set_bool(m, "isBarrier", barrier);
+    xpc_dictionary_set_string(m, "featureIdentifier", kDTUDigitizerService.UTF8String);
+    xpc_dictionary_set_value(m, "payload", payload);
+    return m;
+}
+
+static xpc_object_t dtu_key_payload(uint32_t usage, uint32_t state) {
+    xpc_object_t p = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_uint64(p, "usageCode", usage);
+    xpc_dictionary_set_uint64(p, "state", state); // 1 = down, 2 = up (0 is rejected)
+    return p;
+}
+
+// Connect to dtuhidd's digitizer service in the guest, cached per udid. NULL when
+// the runtime has no dtuhidd (CoreSimulator < 1155.4) or it does not answer — the
+// caller then falls back to Indigo; `reason` says which.
+static xpc_connection_t dtu_connection(NSString *udid, NSString **reason) {
+    static NSMutableDictionary *cache = nil;
+    if (!cache) cache = [NSMutableDictionary dictionary];
+    id cached = cache[udid];
+    if (cached) return cached == (id)kCFNull ? NULL : (xpc_connection_t)cached;
+
+    xpc_connection_t conn = NULL;
+    NSString *why = nil;
+    void *h = dlopen(NULL, RTLD_NOW);
+    EndpointFromPortFn endpointFromPort = (EndpointFromPortFn)dlsym(h, "xpc_endpoint_create_mach_port_4sim");
+    ConnFromEndpointFn connFromEndpoint = (ConnFromEndpointFn)dlsym(h, "xpc_connection_create_from_endpoint");
+    EnableSim2HostFn enableSim2Host = (EnableSim2HostFn)dlsym(h, "xpc_connection_enable_sim2host_4sim");
+    id device = (endpointFromPort && connFromEndpoint && enableSim2Host && load_simkit(&why)) ? device_for_udid(udid, &why) : nil;
+    if (!endpointFromPort || !connFromEndpoint || !enableSim2Host) why = @"xpc *_4sim symbols not found";
+    if (device) {
+        NSError *err = nil;
+        mach_port_t port = ((MsgSendLookup)objc_msgSend)(device, NSSelectorFromString(@"lookup:error:"), kDTUDigitizerService, &err);
+        if (port == MACH_PORT_NULL) {
+            why = [NSString stringWithFormat:@"no dtuhidd digitizer service in the guest: %@", err.localizedDescription ?: @"lookup returned no port"];
+        } else {
+            xpc_object_t endpoint = endpointFromPort(port, 0, 0); // consumes the lookup's send right
+            conn = endpoint ? connFromEndpoint(endpoint) : NULL;
+            if (conn) {
+                // Without sim2host the service sees the peer but never a payload.
+                enableSim2Host(conn);
+                xpc_connection_set_event_handler(conn, ^(xpc_object_t event) { (void)event; });
+                xpc_connection_resume(conn);
+                // Liveness: a barrier message is the one the daemon answers.
+                dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+                __block BOOL alive = NO;
+                xpc_connection_send_message_with_reply(conn, dtu_message("IndigoKeyboardButtonEvent", true, dtu_key_payload(0, 2)),
+                    dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^(xpc_object_t reply) {
+                        alive = xpc_get_type(reply) != XPC_TYPE_ERROR;
+                        dispatch_semaphore_signal(sem);
+                    });
+                if (dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 4 * NSEC_PER_SEC)) != 0 || !alive) {
+                    why = @"dtuhidd did not answer";
+                    xpc_connection_cancel(conn);
+                    conn = NULL;
+                }
+            } else {
+                why = @"could not open an XPC connection to dtuhidd";
+            }
+        }
+    }
+    cache[udid] = conn ? (id)conn : (id)kCFNull;
+    if (!conn && reason) *reason = why;
+    return conn;
+}
+
+// Send one event and wait until it has left this process — the CLI exits right
+// after a gesture, and a later phase must not overtake an earlier one.
+static void dtu_send(xpc_connection_t conn, const char *type, xpc_object_t payload) {
+    xpc_connection_send_message(conn, dtu_message(type, false, payload));
+    dispatch_semaphore_t sem = dispatch_semaphore_create(0);
+    xpc_connection_send_barrier(conn, ^{ dispatch_semaphore_signal(sem); });
+    dispatch_semaphore_wait(sem, dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC));
+}
+
+// `phase`: 0 = start, 1 = position, 2 = end. Coordinates normalized 0..1, top-left.
+static void dtu_touch(xpc_connection_t conn, double xr, double yr, int phase) {
+    xpc_object_t point = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_double(point, "x", xr);
+    xpc_dictionary_set_double(point, "y", yr);
+    xpc_object_t p = xpc_dictionary_create(NULL, NULL, 0);
+    xpc_dictionary_set_value(p, "pointOne", point);
+    xpc_dictionary_set_uint64(p, "eventType", (uint64_t)phase);
+    xpc_dictionary_set_uint64(p, "edge", 0);
+    xpc_dictionary_set_uint64(p, "target", 0);
+    dtu_send(conn, "IndigoDigitizerEvent", p);
+}
+
+// A key press on the keyboard usage page: down = 1, up = 2.
+static void dtu_key(xpc_connection_t conn, uint32_t usage, uint32_t state) {
+    dtu_send(conn, "IndigoKeyboardButtonEvent", dtu_key_payload(usage, state));
+}
+
 // Monotonic touch identifier; iOS threads a touch sequence by identifier, so a
 // down/move/up chain must share one and distinct taps must differ.
 static uint32_t next_touch_id(void) {
@@ -237,24 +359,51 @@ static BOOL dispatch_touch(id client, double xr, double yr, uint32_t identifier,
     return YES;
 }
 
+// The two transports, resolved once per call: dtuhidd when it answers, else the
+// warmed Indigo client. Returns NO with `err` filled when neither is usable.
+typedef struct { xpc_connection_t dtu; id indigo; } HIDPath;
+
+static BOOL hid_path(const char *udid, HIDPath *path, char *err, size_t errlen) {
+    NSString *dtuWhy = nil, *indigoWhy = nil;
+    path->dtu = dtu_connection(@(udid), &dtuWhy);
+    path->indigo = path->dtu ? nil : hid_client(@(udid), &indigoWhy);
+    if (path->dtu || path->indigo) return YES;
+    set_err(err, errlen, [NSString stringWithFormat:@"no HID path: dtuhidd: %@; Indigo: %@",
+                          dtuWhy ?: @"unavailable", indigoWhy ?: @"HID client unavailable"]);
+    return NO;
+}
+
+static BOOL touch(HIDPath *path, double xr, double yr, uint32_t identifier, int phase, NSString **reason) {
+    if (path->dtu) { dtu_touch(path->dtu, xr, yr, phase); return YES; }
+    return dispatch_touch(path->indigo, xr, yr, identifier, phase, reason);
+}
+
+// One key transition on the keyboard usage page (0x07): 1 = down, 2 = up.
+static BOOL key(HIDPath *path, uint32_t usage, uint32_t state) {
+    if (path->dtu) { dtu_key(path->dtu, usage, state); return YES; }
+    if (!gHidArbitrary) return NO;
+    void *m = gHidArbitrary(kTouchTarget, 0x07, usage, state);
+    if (m) hid_send(path->indigo, m);
+    return YES;
+}
+
 int reticle_sim_hid_available(const char *udid, char *err, size_t errlen) {
     @autoreleasepool {
-        NSString *reason = nil;
-        if (!hid_client(@(udid), &reason)) { set_err(err, errlen, reason ?: @"HID client unavailable"); return 1; }
-        return 0;
+        HIDPath path;
+        return hid_path(udid, &path, err, errlen) ? 0 : 1;
     }
 }
 
 int reticle_sim_hid_tap(const char *udid, double x, double y, double w, double h, char *err, size_t errlen) {
     @autoreleasepool {
+        HIDPath path;
+        if (!hid_path(udid, &path, err, errlen)) return 2;
         NSString *reason = nil;
-        id client = hid_client(@(udid), &reason);
-        if (!client) { set_err(err, errlen, reason ?: @"HID client unavailable"); return 2; }
         double xr = x / (w > 0 ? w : 1), yr = y / (h > 0 ? h : 1);
         uint32_t id = next_touch_id();
-        if (!dispatch_touch(client, xr, yr, id, 0, &reason)) { set_err(err, errlen, reason ?: @"tap down failed"); return 11; }
+        if (!touch(&path, xr, yr, id, 0, &reason)) { set_err(err, errlen, reason ?: @"tap down failed"); return 11; }
         usleep(80 * 1000);
-        if (!dispatch_touch(client, xr, yr, id, 2, &reason)) { set_err(err, errlen, reason ?: @"tap up failed"); return 12; }
+        if (!touch(&path, xr, yr, id, 2, &reason)) { set_err(err, errlen, reason ?: @"tap up failed"); return 12; }
         return 0;
     }
 }
@@ -262,20 +411,20 @@ int reticle_sim_hid_tap(const char *udid, double x, double y, double w, double h
 int reticle_sim_hid_swipe(const char *udid, double x1, double y1, double x2, double y2,
                           double w, double h, double durationMs, char *err, size_t errlen) {
     @autoreleasepool {
+        HIDPath path;
+        if (!hid_path(udid, &path, err, errlen)) return 2;
         NSString *reason = nil;
-        id client = hid_client(@(udid), &reason);
-        if (!client) { set_err(err, errlen, reason ?: @"HID client unavailable"); return 2; }
         double sw = (w > 0 ? w : 1), sh = (h > 0 ? h : 1);
         double dist = hypot(x2 - x1, y2 - y1);
         int steps = (int)ceil(dist / 20.0); if (steps < 1) steps = 1;
         double perStep = (durationMs > 0 ? durationMs : 250.0) / steps;
         uint32_t id = next_touch_id();
-        if (!dispatch_touch(client, x1 / sw, y1 / sh, id, 0, &reason)) { set_err(err, errlen, reason ?: @"swipe down failed"); return 11; }
+        if (!touch(&path, x1 / sw, y1 / sh, id, 0, &reason)) { set_err(err, errlen, reason ?: @"swipe down failed"); return 11; }
         for (int i = 1; i <= steps; i++) {
             usleep((useconds_t)(perStep * 1000));
             double t = (double)i / steps, x = x1 + (x2 - x1) * t, y = y1 + (y2 - y1) * t;
             int phase = (i < steps) ? 1 : 2;
-            if (!dispatch_touch(client, x / sw, y / sh, id, phase, &reason)) { set_err(err, errlen, reason ?: @"swipe step failed"); return 12; }
+            if (!touch(&path, x / sw, y / sh, id, phase, &reason)) { set_err(err, errlen, reason ?: @"swipe step failed"); return 12; }
         }
         return 0;
     }
@@ -285,24 +434,22 @@ static int ascii_to_keycode(char c, int *shift);
 
 int reticle_sim_hid_type(const char *udid, const char *text, char *err, size_t errlen) {
     @autoreleasepool {
-        NSString *reason = nil;
-        id client = hid_client(@(udid), &reason);
-        if (!client) { set_err(err, errlen, reason ?: @"HID client unavailable"); return 2; }
-        if (!gHidArbitrary) { set_err(err, errlen, @"IndigoHIDMessageForHIDArbitrary not found"); return 10; }
-        const uint32_t kbPage = 0x07;    // Keyboard/Keypad usage page.
+        HIDPath path;
+        if (!hid_path(udid, &path, err, errlen)) return 2;
         const uint32_t leftShift = 0xE1; // Left Shift usage on the keyboard page.
         for (const char *p = text; *p; p++) {
             int shift = 0, code = ascii_to_keycode(*p, &shift);
             if (code < 0) continue;
-            if (shift) { void *m = gHidArbitrary(kTouchTarget, kbPage, leftShift, 1); if (m) hid_send(client, m); }
-            void *d = gHidArbitrary(kTouchTarget, kbPage, (uint32_t)code, 1); if (d) hid_send(client, d);
-            void *u = gHidArbitrary(kTouchTarget, kbPage, (uint32_t)code, 2); if (u) hid_send(client, u);
-            if (shift) { void *m = gHidArbitrary(kTouchTarget, kbPage, leftShift, 2); if (m) hid_send(client, m); }
+            if (shift && !key(&path, leftShift, 1)) { set_err(err, errlen, @"IndigoHIDMessageForHIDArbitrary not found"); return 10; }
+            key(&path, (uint32_t)code, 1);
+            key(&path, (uint32_t)code, 2);
+            if (shift) key(&path, leftShift, 2);
             usleep(15 * 1000);
         }
         return 0;
     }
 }
+
 
 // Map a printable-ASCII char to its US-layout USB HID keyboard usage (page
 // 0x07), setting *shift when the glyph needs Left Shift held. Covers the whole
@@ -344,15 +491,12 @@ static int ascii_to_keycode(char c, int *shift) {
 // field needed its own entry point.
 int reticle_sim_hid_delete(const char *udid, int count, char *err, size_t errlen) {
     @autoreleasepool {
-        NSString *reason = nil;
-        id client = hid_client(@(udid), &reason);
-        if (!client) { set_err(err, errlen, reason ?: @"HID client unavailable"); return 2; }
-        if (!gHidArbitrary) { set_err(err, errlen, @"IndigoHIDMessageForHIDArbitrary not found"); return 10; }
-        const uint32_t kbPage = 0x07;    // Keyboard/Keypad usage page.
+        HIDPath path;
+        if (!hid_path(udid, &path, err, errlen)) return 2;
         const uint32_t deleteKey = 0x2A; // Keyboard DELETE (Backspace).
         for (int i = 0; i < count; i++) {
-            void *d = gHidArbitrary(kTouchTarget, kbPage, deleteKey, 1); if (d) hid_send(client, d);
-            void *u = gHidArbitrary(kTouchTarget, kbPage, deleteKey, 2); if (u) hid_send(client, u);
+            if (!key(&path, deleteKey, 1)) { set_err(err, errlen, @"IndigoHIDMessageForHIDArbitrary not found"); return 10; }
+            key(&path, deleteKey, 2);
             usleep(15 * 1000);
         }
         return 0;
@@ -364,17 +508,14 @@ int reticle_sim_hid_delete(const char *udid, int count, char *err, size_t errlen
 // can't emit (non-ASCII). Left GUI (Command) is usage 0xE3, 'v' is keycode 25.
 int reticle_sim_hid_paste(const char *udid, char *err, size_t errlen) {
     @autoreleasepool {
-        NSString *reason = nil;
-        id client = hid_client(@(udid), &reason);
-        if (!client) { set_err(err, errlen, reason ?: @"HID client unavailable"); return 2; }
-        if (!gHidArbitrary) { set_err(err, errlen, @"IndigoHIDMessageForHIDArbitrary not found"); return 10; }
-        const uint32_t kbPage = 0x07;   // Keyboard/Keypad usage page.
+        HIDPath path;
+        if (!hid_path(udid, &path, err, errlen)) return 2;
         const uint32_t leftGui = 0xE3;  // Left GUI (Command) usage.
         const uint32_t vKey = 25;       // 'v' = 4 + ('v' - 'a').
-        void *gd = gHidArbitrary(kTouchTarget, kbPage, leftGui, 1); if (gd) hid_send(client, gd);
-        void *vd = gHidArbitrary(kTouchTarget, kbPage, vKey, 1);    if (vd) hid_send(client, vd);
-        void *vu = gHidArbitrary(kTouchTarget, kbPage, vKey, 2);    if (vu) hid_send(client, vu);
-        void *gu = gHidArbitrary(kTouchTarget, kbPage, leftGui, 2); if (gu) hid_send(client, gu);
+        if (!key(&path, leftGui, 1)) { set_err(err, errlen, @"IndigoHIDMessageForHIDArbitrary not found"); return 10; }
+        key(&path, vKey, 1);
+        key(&path, vKey, 2);
+        key(&path, leftGui, 2);
         return 0;
     }
 }

@@ -192,13 +192,14 @@ R ui compact "$TMP/checkout/snapshot.json" \
 # while activation matches inside the agent.
 NAME_TAP="$(R act tap --package "$LINKED_ID" --label "Name on card" 2>&1)" \
   || { echo "FAIL: a native placeholder must be resolvable by --label"; echo "$NAME_TAP"; exit 1; }
-# This is the suite's first HID gesture, so it doubles as a check on the simulator's
-# HID path. Measured on iOS 26.3.1: after an erase, a simulator occasionally comes up
-# where EVERY synthesized touch is dropped — dispatched cleanly, nothing on screen
-# changes, a device-level screenshot shows nothing in the way, a reboot does not
-# recover it, another `simctl erase` does. Load is not the cause (taps landed 42/42
-# at ~700% simulator CPU). Unchecked, it surfaces two sections later as "payButton
-# did not land", which reads like a Reticle regression.
+# This is the suite's first HID gesture, so it doubles as a check that HID input
+# reaches the app at all. Measured on iOS 26.3.1 (CoreSimulator 1174.9): over the
+# legacy Indigo path, 12 of 26 erased boots came up where EVERY synthesized touch
+# was dropped until the next boot — the guest's `dtuhidd` suppresses the
+# Indigo touch service and re-attaching it is a per-boot race (see
+# reticle_sim_hid.m), which is why input now goes to `dtuhidd` first. If that ever
+# regresses, it surfaces here, by name, instead of two sections later as
+# "payButton did not land".
 # The signal is the keyboard, not the tap's trace delta: that is read 250ms after the
 # gesture, before the keyboard is up, so it reads 0 changes on a tap that landed. A
 # freshly erased device has never typed, so a tap that focuses the field always
@@ -212,7 +213,7 @@ if [ "${RETICLE_E2E_NO_ERASE:-0}" != "1" ]; then
   done
   if [ "$hid_ok" -ne 1 ]; then
     printf '%s\n' "$NAME_TAP"
-    echo "FAIL: the simulator's HID input is broken — the first HID tap (focusing checkout.nameField) brought no keyboard up within 5s. Not a Reticle fault: rerun the suite, whose first step erases the simulator"
+    echo "FAIL: HID input does not reach the app — the first HID tap (focusing checkout.nameField) brought no keyboard up within 5s. If this runtime has no dtuhidd, the Indigo fallback lost its per-boot race (see reticle_sim_hid.m): rerun"
     exit 1
   fi
 fi

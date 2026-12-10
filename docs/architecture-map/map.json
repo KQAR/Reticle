@@ -189,7 +189,7 @@
       "kind": "channel",
       "layer": "wire",
       "sub": "simctl · CoreSimulator",
-      "detail": "Observation goes over plain loopback HTTP (host and simulator share the network stack, so no forward is needed). Input is a digitizer IOHIDEvent through SimDeviceLegacyHIDClient — a capability, not a version cutoff, verified on iOS 26.2 and 26.3. A real device has no host-reachable HID surface, so the same gestures are synthesized INSIDE the app by the agent: a UITouch in the application's own UITouchesEvent sent through -sendEvent: (tap/swipe/drag/scroll-to), UIKeyInput.insertText (type), and accessibilityActivate/sendActions (activate). Only another process's UI is out of reach. An in-process digitizer IOHIDEvent was tried and is routed nowhere on a device.",
+      "detail": "Observation goes over plain loopback HTTP (host and simulator share the network stack, so no forward is needed). Input goes to the guest's dtuhidd over XPC where the runtime has it (CoreSimulator 1155.4+), else a digitizer IOHIDEvent through SimDeviceLegacyHIDClient — a capability, not a version cutoff. A real device has no host-reachable HID surface, so the same gestures are synthesized INSIDE the app by the agent: a UITouch in the application's own UITouchesEvent sent through -sendEvent: (tap/swipe/drag/scroll-to), UIKeyInput.insertText (type), and accessibilityActivate/sendActions (activate). Only another process's UI is out of reach. An in-process digitizer IOHIDEvent was tried and is routed nowhere on a device.",
       "x": 760,
       "y": 505,
       "w": 240,
@@ -825,7 +825,7 @@
         },
         {
           "title": "Synthesize a real touch",
-          "detail": "A digitizer IOHIDEvent through SimDeviceLegacyHIDClient. HID is a CAPABILITY, not a version cutoff — verified on iOS 26.2 and 26.3 — so the e2e runs it unconditionally and asserts an observable side effect: a tap that sends cleanly yet never reaches UIKit is the exact failure this guards.",
+          "detail": "dtuhidd over XPC (CoreSimulator 1155.4+; the legacy Indigo touch service loses a per-boot race to it), else a digitizer IOHIDEvent through SimDeviceLegacyHIDClient. HID is a CAPABILITY, not a version cutoff, so the e2e runs it unconditionally and asserts an observable side effect: a tap that sends cleanly yet never reaches UIKit is the exact failure this guards.",
           "nodes": [
             "wire-ios",
             "app-ios"
