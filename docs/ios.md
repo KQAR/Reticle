@@ -513,7 +513,18 @@ limit exists, what was measured, and which route was tried and rejected.
   (`-sendWithMessage:freeWhenDone:completionQueue:completion:`). Keyboard goes
   through `IndigoHIDMessageForHIDArbitrary`. Verified to land on native
   UIKit/SwiftUI controls on **iOS 26.2 and 26.3** (observable side effect, not
-  just a clean send). An earlier revision built the message from
+  just a clean send). **From CoreSimulator 1155.4 (Xcode 27) the touch and
+  key events go to the guest's `dtuhidd` instead**, over XPC to its
+  `com.apple.coredevice.feature.remote.hid.digitizer` service (one dictionary per
+  event, normalized top-left coordinates — idb's DTUHID wire format), and the
+  Indigo path above is the fallback for a runtime with no `dtuhidd`. The reason is
+  measured, not taste: such a guest boots with SimulatorHID's own touch service
+  suppressed in favour of `dtuhidd`, our first Indigo event reconnects it, and
+  whether backboardd then re-attaches it as a digitizer is a per-boot race. On iOS
+  26.3.1 under CoreSimulator 1174.9 it was lost on 12 of 26 erased boots; on such
+  a boot every Indigo touch was dropped until the next boot, while a `dtuhidd`
+  touch landed on the same device (and 12 of 12 erased boots took `dtuhidd`
+  touches). Skipping the pointer/mouse warm-up lost the race as often (6 of 12). An earlier revision built the message from
   `IndigoHIDMessageForMouseNSEvent` and delivered it over a raw `SimDeviceIO`
   mach send right; that shape *sends* without error on iOS 26.3+ but the touch
   is silently dropped (or misread as a Home gesture) — the worst failure for an

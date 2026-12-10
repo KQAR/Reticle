@@ -190,8 +190,33 @@ R ui compact "$TMP/checkout/snapshot.json" \
 # ...and it is a --label handle, since for an empty field it is the only text there.
 # A HID tap, not `activate`: label resolution is host-side (SelectorResolution),
 # while activation matches inside the agent.
-R act tap --package "$LINKED_ID" --label "Name on card" >/dev/null \
-  || { echo "FAIL: a native placeholder must be resolvable by --label"; exit 1; }
+NAME_TAP="$(R act tap --package "$LINKED_ID" --label "Name on card" 2>&1)" \
+  || { echo "FAIL: a native placeholder must be resolvable by --label"; echo "$NAME_TAP"; exit 1; }
+# This is the suite's first HID gesture, so it doubles as a check that HID input
+# reaches the app at all. Measured on iOS 26.3.1 (CoreSimulator 1174.9): over the
+# legacy Indigo path, 12 of 26 erased boots came up where EVERY synthesized touch
+# was dropped until the next boot — the guest's `dtuhidd` suppresses the
+# Indigo touch service and re-attaching it is a per-boot race (see
+# reticle_sim_hid.m), which is why input now goes to `dtuhidd` first. If that ever
+# regresses, it surfaces here, by name, instead of two sections later as
+# "payButton did not land".
+# The signal is the keyboard, not the tap's trace delta: that is read 250ms after the
+# gesture, before the keyboard is up, so it reads 0 changes on a tap that landed. A
+# freshly erased device has never typed, so a tap that focuses the field always
+# brings the software keyboard up. With RETICLE_E2E_NO_ERASE=1 the keyboard may be
+# suppressed (see the erase above), so there is no signal and no check.
+if [ "${RETICLE_E2E_NO_ERASE:-0}" != "1" ]; then
+  hid_ok=0
+  for _ in 1 2 3 4 5 6 7 8 9 10; do
+    R ui compact --live --package "$LINKED_ID" 2>/dev/null | head -1 | grep -q '^keyboard: visible' && { hid_ok=1; break; }
+    sleep 0.5
+  done
+  if [ "$hid_ok" -ne 1 ]; then
+    printf '%s\n' "$NAME_TAP"
+    echo "FAIL: HID input does not reach the app — the first HID tap (focusing checkout.nameField) brought no keyboard up within 5s. If this runtime has no dtuhidd, the Indigo fallback lost its per-boot race (see reticle_sim_hid.m): rerun"
+    exit 1
+  fi
+fi
 # ...and hand the screen back the way it was found. That tap focuses the field, so
 # the software keyboard comes up and the layout below it moves — which broke the
 # COVERAGE section further down, whose point is read from the capture ABOVE and then

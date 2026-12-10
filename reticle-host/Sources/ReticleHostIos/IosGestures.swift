@@ -514,14 +514,14 @@ extension IosHelperClient {
     }
 
     /// Fail loudly before a gesture if HID can't be brought up on this simulator.
-    /// HID support is a *capability*, not a runtime-version cutoff: the recipe
-    /// (SimDeviceLegacyHIDClient + a digitizer IOHIDEvent wrapped through
-    /// SimulatorKit) lands touches on every runtime it can initialize on —
-    /// verified on iOS 26.2 and 26.3. `isAvailable()` builds and caches the HID
-    /// client (so the subsequent gesture reuses it) and returns false only when
-    /// the private class/symbols are absent — e.g. an Xcode without the
-    /// SimulatorKit layout this path is reverse-engineered against. In that case
-    /// there is no silent no-op to fear: we error here rather than pretend.
+    /// HID support is a *capability*, not a runtime-version cutoff: the guest's
+    /// `dtuhidd` over XPC where the runtime has it (CoreSimulator 1155.4+), else
+    /// SimDeviceLegacyHIDClient + a digitizer IOHIDEvent wrapped through
+    /// SimulatorKit — see `reticle_sim_hid.m` for why that order. `isAvailable()`
+    /// opens and caches the transport (so the subsequent gesture reuses it) and
+    /// returns false only when neither can be brought up — e.g. an Xcode without
+    /// the SimulatorKit layout the fallback is reverse-engineered against. In that
+    /// case there is no silent no-op to fear: we error here rather than pretend.
     func assertHidAvailable(_ udid: String) throws {
         if IosInputBackend(udid: udid).isAvailable() { return }
         throw HelperError(
