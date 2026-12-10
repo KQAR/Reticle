@@ -33,17 +33,17 @@ struct FlowQueryRouteTests {
         return url
     }
 
-    private func serve(_ querier: StubQuerier?) throws -> ReticleHttpServer {
+    private func serve(_ querier: StubQuerier?) async throws -> ReticleHttpServer {
         let store = try EventStore(session: "test", rootDirectory: try temporaryDirectory(), limit: 10)
         let server = try ReticleHttpServer(store: store, port: 0)
         server.flowQuerier = querier
-        try server.start()
+        try await server.start()
         return server
     }
 
     @Test func queryParametersBecomeTheFilter() async throws {
         let querier = StubQuerier(result: emptyResult)
-        let server = try serve(querier)
+        let server = try await serve(querier)
         defer { server.stop() }
 
         let url = URL(string: "http://127.0.0.1:\(server.port)/sessions/current/flows"
@@ -71,7 +71,7 @@ struct FlowQueryRouteTests {
 
     @Test func noParametersMeansMatchAllWithADefaultLimit() async throws {
         let querier = StubQuerier(result: emptyResult)
-        let server = try serve(querier)
+        let server = try await serve(querier)
         defer { server.stop() }
 
         _ = try await URLSession.shared.data(
@@ -96,7 +96,7 @@ struct FlowQueryRouteTests {
     }
 
     @Test func aNonNumericLimitIsRejectedRatherThanIgnored() async throws {
-        let server = try serve(StubQuerier(result: emptyResult))
+        let server = try await serve(StubQuerier(result: emptyResult))
         defer { server.stop() }
 
         let (_, response) = try await URLSession.shared.data(
@@ -117,7 +117,7 @@ struct FlowQueryRouteTests {
         )
         let querier = StubQuerier(result: NetworkFlowQueryResult(
             flows: [summary], truncatedToLimit: true, replayableOnly: true))
-        let server = try serve(querier)
+        let server = try await serve(querier)
         defer { server.stop() }
 
         let (data, _) = try await URLSession.shared.data(
@@ -133,7 +133,7 @@ struct FlowQueryRouteTests {
     /// Without a capture proxy there is nothing to list, and saying so beats an
     /// empty list that reads as "no traffic matched".
     @Test func listingWithoutACaptureLaneIsNotFoundRatherThanEmpty() async throws {
-        let server = try serve(nil)
+        let server = try await serve(nil)
         defer { server.stop() }
 
         let (_, response) = try await URLSession.shared.data(

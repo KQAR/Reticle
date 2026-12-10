@@ -103,6 +103,17 @@ public final class ReticleHttpServer: Sendable {
 
     private static let startupTimeoutSeconds: Double = 30
 
+    /// `start()` for async callers. The sync one blocks its thread until the run
+    /// Task binds, and that Task needs a cooperative thread: called from async code
+    /// it parks a cooperative thread, and once as many callers as cores do so at
+    /// once (parallel tests) nothing is left to bind — every start times out. So
+    /// the wait goes on a thread of its own, off the pool.
+    public func start() async throws {
+        try await withCheckedThrowingContinuation { (done: CheckedContinuation<Void, Error>) in
+            Thread { done.resume(with: Result { try self.start() }) }.start()
+        }
+    }
+
     /// Stops accepting new connections.
     public func stop() {
         let (channel, runTask) = live.withLock { live -> ((any Channel)?, Task<Void, Error>?) in

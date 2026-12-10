@@ -54,13 +54,13 @@ struct NetworkRouteRegressionTests {
         return url
     }
 
-    private func serve(replayer: FlowReplaying? = nil, withRuleStore: Bool = false) throws
+    private func serve(replayer: FlowReplaying? = nil, withRuleStore: Bool = false) async throws
         -> (server: ReticleHttpServer, ruleStore: NetworkRuleStore?) {
         let store = try EventStore(session: "test", rootDirectory: try temporaryDirectory(), limit: 10)
         let ruleStore = withRuleStore ? try NetworkRuleStore(sessionDirectory: store.sessionDirectory) : nil
         let server = try ReticleHttpServer(store: store, port: 0, ruleStore: ruleStore)
         server.flowReplayer = replayer
-        try server.start()
+        try await server.start()
         return (server, ruleStore)
     }
 
@@ -90,7 +90,7 @@ struct NetworkRouteRegressionTests {
     /// would make the simplest possible replay the one that cannot be asked for.
     @Test func anEmptyReplayBodyMeansNoOverrides() async throws {
         let replayer = StubReplayer(.success(replayResult()))
-        let (server, _) = try serve(replayer: replayer)
+        let (server, _) = try await serve(replayer: replayer)
         defer { server.stop() }
 
         let (status, data) = try await post(
@@ -110,7 +110,7 @@ struct NetworkRouteRegressionTests {
 
     @Test func replayOverridesReachTheLaneUnchanged() async throws {
         let replayer = StubReplayer(.success(replayResult()))
-        let (server, _) = try serve(replayer: replayer)
+        let (server, _) = try await serve(replayer: replayer)
         defer { server.stop() }
 
         let overrides = NetworkReplayRequest(
@@ -146,7 +146,7 @@ struct NetworkRouteRegressionTests {
             (.failed("upstream refused the connection"), 502)
         ]
         for (error, expected) in cases {
-            let (server, _) = try serve(replayer: StubReplayer(.failure(error)))
+            let (server, _) = try await serve(replayer: StubReplayer(.failure(error)))
             defer { server.stop() }
             let (status, data) = try await post(
                 URL(string: "http://127.0.0.1:\(server.port)/sessions/current/flows/flow-x/replay")!,
@@ -160,7 +160,7 @@ struct NetworkRouteRegressionTests {
 
     @Test func malformedReplayJsonIsRejectedRatherThanTreatedAsVerbatim() async throws {
         let replayer = StubReplayer(.success(replayResult()))
-        let (server, _) = try serve(replayer: replayer)
+        let (server, _) = try await serve(replayer: replayer)
         defer { server.stop() }
 
         let (status, _) = try await post(
@@ -175,7 +175,7 @@ struct NetworkRouteRegressionTests {
     /// Replay with no capture lane bound is a 404 that says why, not a 500: `serve`
     /// without the proxy is a legitimate configuration, and the fix is a flag.
     @Test func replayWithoutACaptureLaneSaysSoRatherThanFailing() async throws {
-        let (server, _) = try serve(replayer: nil)
+        let (server, _) = try await serve(replayer: nil)
         defer { server.stop() }
 
         let (status, data) = try await post(
@@ -192,7 +192,7 @@ struct NetworkRouteRegressionTests {
     /// Every rule-store failure has a distinct meaning, and the route is the only place
     /// they become status codes an agent can branch on.
     @Test func ruleStoreFailuresMapToDistinctStatusCodes() async throws {
-        let (server, _) = try serve(withRuleStore: true)
+        let (server, _) = try await serve(withRuleStore: true)
         defer { server.stop() }
         let base = "http://127.0.0.1:\(server.port)/sessions/current/rules"
 
@@ -246,7 +246,7 @@ struct NetworkRouteRegressionTests {
     /// once someone reorders the file, and getting it wrong turns every value call into
     /// an operation on a rule named "values".
     @Test func theValuesSegmentIsNeverCapturedAsARuleId() async throws {
-        let (server, ruleStore) = try serve(withRuleStore: true)
+        let (server, ruleStore) = try await serve(withRuleStore: true)
         defer { server.stop() }
         let base = "http://127.0.0.1:\(server.port)/sessions/current/rules"
 
@@ -268,7 +268,7 @@ struct NetworkRouteRegressionTests {
     /// plausible empty list instead would read as "no rules are active" on a daemon
     /// that cannot hold rules at all.
     @Test func theRuleSurfaceWithoutAStoreSaysItIsUnavailable() async throws {
-        let (server, _) = try serve(withRuleStore: false)
+        let (server, _) = try await serve(withRuleStore: false)
         defer { server.stop() }
         let base = "http://127.0.0.1:\(server.port)/sessions/current/rules"
 

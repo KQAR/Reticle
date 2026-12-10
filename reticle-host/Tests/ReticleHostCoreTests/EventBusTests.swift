@@ -111,7 +111,7 @@ struct EventBusTests {
         let root = try temporaryDirectory()
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let traceURL = try writeTraceFixture(root: root)
@@ -138,7 +138,7 @@ struct EventBusTests {
             "devices": [["serial": "emulator-5554", "state": "device"]],
         ])
         let server = try ReticleHttpServer(store: store, port: 0, helper: helper)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let response = try await post(
@@ -159,7 +159,7 @@ struct EventBusTests {
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let helper = FakeHelperClient(result: ["ok": true])
         let server = try ReticleHttpServer(store: store, port: 0, helper: helper)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
         try discovery.write(DaemonInfo(pid: getpid(), port: server.port, session: "test", startedAt: 1))
 
@@ -180,7 +180,7 @@ struct EventBusTests {
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let helper = FakeHelperClient(result: ["ok": true])
         let server = try ReticleHttpServer(store: store, port: 0, helper: helper)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let response = try await post(
@@ -200,7 +200,7 @@ struct EventBusTests {
         let root = try temporaryDirectory()
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let response = try await post(
@@ -215,7 +215,7 @@ struct EventBusTests {
         let root = try temporaryDirectory()
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let url = URL(string: "http://127.0.0.1:\(server.port)/panel")!
@@ -251,7 +251,7 @@ struct EventBusTests {
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let ruleStore = try NetworkRuleStore(sessionDirectory: store.sessionDirectory)
         let server = try ReticleHttpServer(store: store, port: 0, ruleStore: ruleStore)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let value = NetworkMockValueRequest(
@@ -354,7 +354,7 @@ struct EventBusTests {
             ]
         ))
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let okURL = URL(string: "http://127.0.0.1:\(server.port)/sessions/current/artifacts?event=\(event.id)&ref=beforeSnapshot")!
@@ -391,7 +391,7 @@ struct EventBusTests {
             refs: ["responseBody.flow-0": evicted.path, "responseBody.flow-9": vanished.path]
         ))
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let base = "http://127.0.0.1:\(server.port)/sessions/current/artifacts?event=\(event.id)&ref="
@@ -420,7 +420,7 @@ struct EventBusTests {
         let current = try EventStore(session: "current", rootDirectory: root, limit: 10)
         _ = try current.append(EventPostRequest(source: "log", type: "log"))
         let server = try ReticleHttpServer(store: current, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let sessionsURL = URL(string: "http://127.0.0.1:\(server.port)/sessions")!
@@ -446,7 +446,7 @@ struct EventBusTests {
         let root = try temporaryDirectory()
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let postURL = URL(string: "http://127.0.0.1:\(server.port)/sessions/current/events")!
@@ -464,7 +464,7 @@ struct EventBusTests {
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)
         _ = try store.append(EventPostRequest(source: "ui", type: "ui.snapshot"))
         let server = try ReticleHttpServer(store: store, port: 0)
-        try server.start()
+        try await server.start()
         defer { server.stop() }
 
         let text = try readSocket(
