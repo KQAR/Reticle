@@ -197,4 +197,31 @@ final class SnapshotCaptureTests: XCTestCase {
         XCTAssertTrue(snapshot.root()?.children.isEmpty ?? false)
         XCTAssertTrue(CompactObservation.from(snapshot).items.isEmpty)
     }
+
+    /// #357: UIKit vends its own views as accessibility elements (the navigation
+    /// bar's large-title `UILabel`). Such an element is visible exactly when its
+    /// view is — the collapsed large title keeps its frame, but its container has
+    /// height 0, so it must not read as a visible header.
+    func testAnElementThatIsAViewReadsItsVisibilityFromThatView() throws {
+        let window = makeWindow()
+        let collapsed = UIView(frame: CGRect(x: 0, y: 116, width: 390, height: 0))
+        let title = UILabel(frame: CGRect(x: 16, y: -48, width: 133, height: 40))
+        title.text = "Long list"
+        collapsed.addSubview(title)
+        window.addSubview(collapsed)
+        XCTAssertFalse(SnapshotCapture.elementVisible(title), "a zero-height ancestor hides it")
+
+        collapsed.frame.size.height = 52
+        XCTAssertTrue(SnapshotCapture.elementVisible(title))
+        title.isHidden = true
+        XCTAssertFalse(SnapshotCapture.elementVisible(title))
+
+        title.isHidden = false
+        title.removeFromSuperview()
+        XCTAssertFalse(SnapshotCapture.elementVisible(title), "a view in no window is not on screen")
+
+        // An element that is not a view has no view to read: unchanged default.
+        let element = UIAccessibilityElement(accessibilityContainer: window)
+        XCTAssertTrue(SnapshotCapture.elementVisible(element))
+    }
 }

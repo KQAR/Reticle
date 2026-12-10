@@ -593,6 +593,14 @@ sleep 1
 R ui report --package "$LINKED_ID" --output "$TMP/list-40"
 R ui compact "$TMP/list-40/snapshot.json" | grep -q "Picked row 40" \
   || { echo "FAIL: the point scroll-to reported was not usable by the next tap"; exit 1; }
+# Scrolled this far, the large title has collapsed to inline. The bar still vends
+# the large-title UILabel as an element at its old frame, but that label is hidden
+# (its container is 0 tall): it must not read as a visible header, which compact
+# printed as `occluded-by:` the bar's content view (#357).
+R ui compact "$TMP/list-40/snapshot.json" | grep -q 'header "Long list"' \
+  && { echo "FAIL: the collapsed large title still reads as a visible header (#357)"; exit 1; }
+R ui compact "$TMP/list/snapshot.json" | grep -q 'header "Long list"' \
+  || { echo "FAIL: the expanded large title must still read as a visible header"; exit 1; }
 # `ui read-list` reads the WHOLE list rather than reaching one row: the same drag
 # as scroll-to, each screen settled, adjacent screens joined on text AND a single
 # consistent shift (a recycler reuses its row views, so identity says nothing).

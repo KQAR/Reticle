@@ -369,6 +369,14 @@ addressable — this is a documented contract, not a bug. An optional, default-o
 `RETICLE_SWIFTUI_REFLECT=1`) is surfaced as evidence-tagged metadata, never as a
 selector.
 
+**An element that is itself a view is only as visible as that view.** A hosting
+surface can vend plain UIKit views as elements — the navigation bar vends its
+large-title `UILabel`. After the large title collapses, that label is hidden and
+its container is 0 tall, yet it is still vended at its old frame. Read as visible,
+it printed as a `header` `occluded-by:` the bar's content view (#357). So such an
+element takes the visibility of its view's chain (hidden, alpha, zero size, no
+window). Any other element keeps the default, because it has no view to read.
+
 **Links inside one `Text` are sub-regions of that element**, the same shape the
 Compose bridge handles on Android. A markdown `Text` ("Read the \[Terms]\(…) and
 \[Privacy]\(…)") is ONE accessibility element with one label: no `UILabel`, no

@@ -1789,6 +1789,187 @@
           }
         }
       }
+    },
+    {
+      "name": "a collapsed large title is not a visible header: once the list scrolls, the navigation bar still vends the large-title UILabel as an accessibility element at its old frame, but that label is hidden and its container has height 0, so the capture marks the element not visible and compact omits it, rather than printing it occluded-by the bar's content view (cropped from the iOS sample's list screen after scroll-to list.item40, #357)",
+      "expect": {
+        "compact": [
+          "keyboard: hidden",
+          "r1 window [0,0 402x874] tappable",
+          "#Long list container [0,62 402x54] tappable",
+          "(1 anonymous layer(s) folded into the node they wrap — all still in the snapshot, reachable with `ui node --ref`)"
+        ]
+      },
+      "snapshot": {
+        "platform": "ios",
+        "screen": {
+          "size": {
+            "width": 402,
+            "height": 874
+          },
+          "keyboard": {
+            "visible": false
+          },
+          "density": 3,
+          "fontScale": 1,
+          "interfaceStyle": "light",
+          "windowFocused": true
+        },
+        "rootRef": "r0",
+        "capturedAtMillis": 1796870647264,
+        "schemaVersion": 1,
+        "nodes": {
+          "r0": {
+            "children": [
+              "r1"
+            ],
+            "typeName": "UIApplication",
+            "kind": "application",
+            "role": "application",
+            "ref": "r0"
+          },
+          "r1": {
+            "parentRef": "r0",
+            "ref": "r1",
+            "frame": {
+              "y": 0,
+              "x": 0,
+              "width": 402,
+              "height": 874
+            },
+            "role": "window",
+            "children": [
+              "r205"
+            ],
+            "typeName": "UIWindow",
+            "kind": "window",
+            "isInteractive": true
+          },
+          "r205": {
+            "parentRef": "r1",
+            "ref": "r205",
+            "frame": {
+              "y": 62.000000000000014,
+              "x": 0,
+              "height": 54,
+              "width": 402
+            },
+            "children": [
+              "r206",
+              "r208",
+              "r211"
+            ],
+            "role": "container",
+            "testId": "Long list",
+            "typeName": "SwiftUI.UIKitNavigationBar",
+            "kind": "view"
+          },
+          "r206": {
+            "parentRef": "r205",
+            "ref": "r206",
+            "frame": {
+              "y": 67.66666666666669,
+              "width": 133.66666666666666,
+              "height": 40.66666666666666,
+              "x": 16
+            },
+            "contentDescription": "Long list",
+            "role": "header",
+            "text": "Long list",
+            "isVisible": false,
+            "kind": "axElement",
+            "typeName": "SwiftUI.Text"
+          },
+          "r208": {
+            "parentRef": "r205",
+            "ref": "r208",
+            "frame": {
+              "y": 116.00000000000001,
+              "x": 0,
+              "width": 402,
+              "height": 0
+            },
+            "role": "container",
+            "children": [
+              "r209"
+            ],
+            "isVisible": false,
+            "kind": "view",
+            "typeName": "UIKit.NavigationBarLargeTitleView"
+          },
+          "r209": {
+            "parentRef": "r208",
+            "ref": "r209",
+            "frame": {
+              "y": 64.00000000000001,
+              "x": 0,
+              "width": 402,
+              "height": 52
+            },
+            "role": "container",
+            "children": [
+              "r210"
+            ],
+            "isVisible": false,
+            "kind": "view",
+            "typeName": "_UINavigationBarLargeTitleView"
+          },
+          "r210": {
+            "contentDescription": "Long list",
+            "frame": {
+              "y": 67.66666666666669,
+              "width": 133.66666666666666,
+              "height": 40.66666666666666,
+              "x": 16
+            },
+            "isVisible": false,
+            "charGrid": {
+              "lines": [
+                {
+                  "xOffsets": [
+                    16,
+                    34.59375,
+                    54.44921875,
+                    74.41259765625,
+                    94.95703125,
+                    102.0625,
+                    110.6787109375,
+                    119.2451171875,
+                    137.125,
+                    149.58447265625
+                  ],
+                  "start": 0,
+                  "end": 9,
+                  "line": 0,
+                  "top": 67.66666666666669,
+                  "bottom": 108.66666666666669
+                }
+              ],
+              "text": "Long list"
+            },
+            "parentRef": "r209",
+            "role": "text",
+            "kind": "view",
+            "ref": "r210",
+            "typeName": "UILabel",
+            "text": "Long list"
+          },
+          "r211": {
+            "parentRef": "r205",
+            "ref": "r211",
+            "frame": {
+              "y": 62.000000000000014,
+              "x": 0,
+              "width": 402,
+              "height": 54
+            },
+            "role": "container",
+            "typeName": "UIKit.NavigationBarContentView",
+            "kind": "view",
+            "isInteractive": true
+          }
+        }
+      }
     }
   ]
 }
