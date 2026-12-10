@@ -189,20 +189,18 @@ jobs:
       # The Swift host is the user-facing CLI and the sole producer of the
       # event stream; its test suite must gate merges, not just compile.
       #
-      # --no-parallel: the Hummingbird `serve` and NIO proxy tests start a server
-      # on a Swift-concurrency Task while start() blocks on a semaphore. Swift
-      # Testing runs top-level suites in parallel (`.serialized` only orders tests
-      # WITHIN a suite), so several suites block cooperative threads at once and,
-      # on a core-scarce runner, starve the very Task that must bind the socket —
-      # a deadlock, not slowness. Serializing suites keeps one server-start in
-      # flight at a time. Production is unaffected: `serve` runs on the main
-      # thread with full cores. The retry is a belt-and-suspenders backstop.
+      # Parallel on purpose: tests that start `serve` from async code must use the
+      # async `ReticleHttpServer.start()`, which waits off the cooperative pool.
+      # The sync one parks a cooperative thread until the bind Task runs, and
+      # with as many parallel callers as cores nothing is left to run it — every
+      # start timed out at 30s (#61 hid that behind --no-parallel). The retry is
+      # a belt-and-suspenders backstop.
       - name: Run Swift host tests
         run: |
           set -uo pipefail
           for attempt in 1 2 3; do
             echo "::group::swift test (attempt $attempt)"
-            if swift test --no-parallel --package-path reticle-host; then echo "::endgroup::"; exit 0; fi
+            if swift test --package-path reticle-host; then echo "::endgroup::"; exit 0; fi
             echo "::endgroup::"
             echo "swift test attempt $attempt failed"
           done

@@ -106,7 +106,7 @@ public final class ServeRuntime {
         do {
             server = try ReticleHttpServer(store: store, port: options.port, ruleStore: ruleStore, helper: broker)
             self.server = server
-            try server.start()
+            try await server.start()
         } catch {
             helperBroker?.shutdown()
             helperBroker = nil
