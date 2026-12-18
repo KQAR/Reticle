@@ -1,5 +1,90 @@
 # Changelog
 
+## 0.24.0 - 2026-12-18
+
+Two themes. **An action says what it did**: every `act` prints the before→after
+change it caused, `act wait` can wait on whichever of several screens comes
+next, and `ui read-list` reads a whole list instead of one screen of it. And
+**several agents can share one device** without stepping on each other.
+
+Numbered a MINOR: a new command (`ui read-list`), new output under every `act`,
+and a device lease that can refuse a command that ran before. `--json` output
+keeps its shape.
+
+- **Every `act` prints the change it caused.** Under the `trace:` line, a
+  `delta:` block lists what changed between the before and after snapshots
+  (`~ r42 text "Cart: 3 items" → "Paid!" [testId=checkout.status …]`), in the
+  same wording `trace log` uses. Its header says when the after-state was read
+  (`--trace-delay` moves that), because a slower transition is not in it yet;
+  it does not claim the screen settled. Past 8 changes it stops and points to
+  `ui compact <after.snapshot.json>`. The delta reads the trace that was already
+  being written, so it costs nothing measurable. `--no-delta` drops it; with
+  recording off (`RETICLE_NO_AUTO_TRACE=1`) there is none.
+- **`act wait` takes several candidates: repeat `--for`.** `--for A --for B`
+  returns as soon as either appears and names it (`which=…`); with `--gone`, it
+  waits until all of them are gone. Batch steps take `"for": [...]`. The result
+  stays three-state: one candidate that could not be seen makes a miss
+  `unknowable`, not `absent`, because it may be the branch that came true. Before
+  this, a repeated `--for` parsed and silently kept only the last one. `--text`
+  and `--idle` still take one `--for` and refuse more by name.
+  - Fixed: `--gone` on an ambiguous `--label` reported `RESOLVED`. It is now
+    `unknowable` (`selector-ambiguous`), as `appear` already was.
+- **`ui read-list` reads one list across screens.** It scrolls the list page by
+  page, prints each page's text with the overlap from the page before removed,
+  and leaves the list where it stopped (`--container`, `--direction`,
+  `--max-pages`, `--continuation <token>` to go on; `--json` for structured
+  pages). The end is evidence: `complete` only when the container reports no
+  further travel and every seam matched cleanly; `partial` when `--max-pages`
+  ran out; otherwise `unknowable` with the reason (the list did not move, the
+  window lost focus, a gap, an ambiguous seam). Android and iOS.
+- **A device lease: one worktree drives a device at a time.** Commands that
+  change the device (`act` except `wait`, `app launch|inject`, `mutate`,
+  `system prepare|stop|tap|type|home|activate`) take a lease held by the calling
+  worktree. Another worktree's command is refused with a normal error naming the
+  holder, its branch, its last command and when the lease frees (5 minutes
+  idle). Reads are never refused. `RETICLE_LEASE_STEAL=1` takes the lease over
+  and says so, and the old holder's next command is refused in turn.
+- **`reticle doctor` checks each Android device for ROM-specific traps.** It
+  prints the maker, model, Android version and vendor ROM, then findings with
+  the repair for that ROM: a Wi-Fi network that kept an HTTP proxy adb cannot
+  clear (what `serve --proxy-device` leaves behind on ColorOS), a live global
+  proxy, and the Xiaomi input switch, which no property exposes, so it is named
+  as unchecked. `--json`: `devices[].checkup`.
+- **The iOS system channel reads the tree in tens of milliseconds.**
+  `reticle-device` now walks the tree on a held accessibility subscription
+  instead of opening a new one per read: about 50–650 ms against 1.8–2.7 s. The
+  walk also carries every element's type and identifier, which the resident
+  session had been losing, so the home screen no longer read as a system modal.
+  Every read says how it was made (`read=walk`, or `read=fresh (walk failed: …)`).
+  A home-screen widget's elements report frames in their own space, so their
+  frame is withheld and `system tap --label` refuses them by name.
+- **System channel fixes.**
+  - `system tap` reports `changed=yes` when only a value changed. A switch
+    keeps its label when tapped, so a tap that landed read `changed=no`.
+  - `system type` taps the paste prompt again when the first tap came too early
+    (`promptTaps=N`), and reads the field back only once the app is in front
+    again. When it gives up, it says what was on screen.
+- **iOS fixes.**
+  - `act tap --label` on an iOS 26 Liquid Glass tab bar taps the tab button. It
+    resolved to the caption under it, whose centre is in the home-indicator band,
+    so the tap was reported and swallowed. A caption under a control with the
+    same label now resolves to the control (both platforms).
+  - A SwiftUI back button is no longer reported occluded by the navigation bar
+    view that draws it.
+  - A collapsed large title no longer shows in `ui compact` after scrolling, as
+    a header `occluded-by:` the bar. An accessibility element that is a view
+    now takes that view's visibility.
+  - Simulator taps and typing go through the guest's `dtuhidd`. The old path
+    lost a race on some boots (6 of 14 measured), and on those every tap was
+    sent and dropped. A runtime without `dtuhidd` uses the old path.
+- **Tests and docs.** `swift test --package-path reticle-host` passes without
+  `--no-parallel`: starting `reticle serve` from async code no longer starves
+  the thread pool. The iOS e2e passes `--serial` on every command and links the
+  sample apps against the iOS SDK, so it runs on Liquid Glass. The skill guide
+  asks agents to tell the user where Reticle fell short. `docs/boundaries.md`
+  records why OCR is still not added, and `docs/ios.md` a simulator runtime
+  mount that crashes WebContent.
+
 ## 0.23.2 - 2026-12-02
 
 A PATCH: `--help` and `--version` do what they say, and the plugin is gone.
