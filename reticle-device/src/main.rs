@@ -6,7 +6,10 @@
 //!   reticle-device <udid> probe
 //!   reticle-device <udid> tree [fresh]         `fresh` skips the walk (see `tree`)
 //!   reticle-device <udid> tap <x> <y>          normalized 0..=65535
+//!   reticle-device <udid> swipe <x1> <y1> <x2> <y2> <move-ms> <hold-ms>
+//!                                              one finger: down, hold, move, up
 //!   reticle-device <udid> home
+//!   reticle-device <udid> button <name>        see BUTTONS
 //!   reticle-device <udid> launch <bundle-id>   foregrounds without restarting
 //!   reticle-device <udid> screenshot <out.png>
 //!   reticle-device <udid> paste <text> <save>  pasteboard := text, then Cmd+V
@@ -99,7 +102,21 @@ async fn main() {
     }
 }
 
-const USAGE: &str = "usage: reticle-device <udid> <probe|tree|tap|home|launch|screenshot|paste|pasteboard-restore|stop> …";
+const USAGE: &str =
+    "usage: reticle-device <udid> <probe|tree|tap|swipe|home|button|launch|screenshot|paste|pasteboard-restore|stop> …";
+
+/// How often a moving finger reports its position: one 60 Hz frame. A slower
+/// stream makes a fast flick read as a jump; a faster one only adds reports.
+const FRAME: Duration = Duration::from_millis(16);
+
+/// Hardware buttons by name: (HID Consumer page 0x0C usage, how long it is held).
+const BUTTONS: &[(&str, u64, u64)] = &[
+    ("home", 0x40, 80),
+    ("lock", 0x30, 100),
+    ("volume-up", 0xE9, 80),
+    ("volume-down", 0xEA, 80),
+    ("play-pause", 0xCD, 80),
+];
 
 async fn dispatch(args: &[String]) -> R<Json> {
     let (udid, op) = match args {
@@ -397,6 +414,46 @@ impl Session {
         Ok(sent?)
     }
 
+    /// One finger: down at `from`, held for `hold` (then reported once more at
+    /// `from`, so a long-press recognizer sees a finger that stayed), moved to
+    /// `to` over `travel` with one report per `FRAME`, and lifted at `to`.
+    /// Reports go out on a schedule from the first contact rather than one sleep
+    /// after another, so slow reports do not stretch the gesture.
+    /// Answers how many contact reports were sent.
+    async fn swipe(&mut self, from: (u16, u16), to: (u16, u16), travel: Duration, hold: Duration) -> R<u32> {
+        let hid = self.touch().await?;
+        let start = tokio::time::Instant::now();
+        hid.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, from.0, from.1, None).await?;
+        let mut sent = 1;
+        if !hold.is_zero() {
+            tokio::time::sleep_until(start + hold).await;
+            hid.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, from.0, from.1, None).await?;
+            sent += 1;
+        }
+        let steps = ((travel.as_millis() / FRAME.as_millis()) as u32).max(1);
+        let lerp = |a: u16, b: u16, t: f64| (a as f64 + (b as f64 - a as f64) * t).round() as u16;
+        for i in 1..=steps {
+            tokio::time::sleep_until(start + hold + travel * i / steps).await;
+            let t = i as f64 / steps as f64;
+            hid.send_touchscreen(TOUCHSCREEN_STATE_CONTACT, lerp(from.0, to.0, t), lerp(from.1, to.1, t), None).await?;
+            sent += 1;
+        }
+        hid.send_touchscreen(TOUCHSCREEN_STATE_RELEASE, to.0, to.1, None).await?;
+        Ok(sent)
+    }
+
+    /// Press and release a named hardware button (see `BUTTONS`).
+    async fn button(&mut self, name: &str) -> R<Json> {
+        let &(_, usage, hold) = BUTTONS.iter().find(|b| b.0 == name).ok_or_else(|| {
+            format!("unknown button '{name}'; buttons: {}", BUTTONS.iter().map(|b| b.0).collect::<Vec<_>>().join(", "))
+        })?;
+        let b = self.buttons().await?;
+        b.send_button(0x0C, usage, ButtonState::Down).await?;
+        tokio::time::sleep(Duration::from_millis(hold)).await;
+        b.send_button(0x0C, usage, ButtonState::Up).await?;
+        Ok(json!({}))
+    }
+
     /// `request` is the command line after the udid: `[op, args…]`.
     async fn run(&mut self, request: &[String]) -> R<Json> {
         let op = request.first().map(String::as_str).ok_or(USAGE)?;
@@ -471,14 +528,19 @@ impl Session {
                 self.tap(x as u16, y as u16).await?;
                 Ok(json!({}))
             }
-            "home" => {
-                let b = self.buttons().await?;
-                // Consumer page 0x0C, usage 0x40 (Menu) is the Home button.
-                b.send_button(0x0C, 0x40, ButtonState::Down).await?;
-                tokio::time::sleep(Duration::from_millis(80)).await;
-                b.send_button(0x0C, 0x40, ButtonState::Up).await?;
-                Ok(json!({}))
+            "swipe" => {
+                let (x1, y1, x2, y2) = (num(1)?, num(2)?, num(3)?, num(4)?);
+                let (move_ms, hold_ms) = (num(5)?, num(6)?);
+                if [x1, y1, x2, y2].iter().any(|&v| v > 65535) {
+                    return Err("swipe coordinates are normalized to 0..=65535".into());
+                }
+                let frames = self
+                    .swipe((x1 as u16, y1 as u16), (x2 as u16, y2 as u16), Duration::from_millis(move_ms), Duration::from_millis(hold_ms))
+                    .await?;
+                Ok(json!({"frames": frames}))
             }
+            "home" => self.button("home").await,
+            "button" => self.button(request.get(1).ok_or(USAGE)?).await,
             "launch" => {
                 let bundle = request.get(1).ok_or(USAGE)?;
                 let mut remote: RemoteServerClient<Box<dyn ReadWrite>> =

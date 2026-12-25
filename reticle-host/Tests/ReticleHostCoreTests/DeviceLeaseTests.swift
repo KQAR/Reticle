@@ -68,7 +68,8 @@ final class DeviceLeaseTests: XCTestCase {
 
     func testGatesOnlyCommandsThatChangeTheDevice() {
         for (cmd, sub) in [("act", "tap"), ("act", "batch"), ("act", "hide-keyboard"), ("app", "launch"),
-                           ("app", "inject"), ("mutate", nil), ("system", "tap"), ("system", "prepare")] as [(String, String?)] {
+                           ("app", "inject"), ("mutate", nil), ("system", "tap"), ("system", "prepare"),
+                           ("system", "swipe"), ("system", "drag"), ("system", "button")] as [(String, String?)] {
             XCTAssertTrue(DeviceLease.gates(cmd, sub), "\(cmd) \(sub ?? "")")
         }
         for (cmd, sub) in [("act", "wait"), ("ui", "report"), ("ui", "compact"), ("ui", "screenshot"), ("status", nil),

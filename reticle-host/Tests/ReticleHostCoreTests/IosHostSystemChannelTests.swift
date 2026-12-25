@@ -252,4 +252,66 @@ struct IosHostSystemChannelTests {
             try HostAXTree.decode(["apps": [], "nodes": [:] as [String: Any]])
         }
     }
+
+    // MARK: - Gestures and buttons, against a stand-in `reticle-device`
+
+    /// A `reticle-device` that answers `tree` with a 428x926 home screen whose
+    /// one icon is labelled by the file `label` (so a test can change the screen
+    /// between reads), answers everything else with ok, and logs each call's
+    /// arguments, one line per call.
+    private func fakeDevice() throws -> (IosHostSystemChannel, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("reticle-fake-device-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try "Settings".write(to: dir.appendingPathComponent("label"), atomically: true, encoding: .utf8)
+        let script = dir.appendingPathComponent("reticle-device")
+        try """
+        #!/bin/sh
+        cd "$(dirname "$0")"
+        shift; echo "$*" >> calls
+        if [ "$1" = tree ]; then
+          echo '{"ok":true,"apps":[{"id":"1","pid":1,"bundleId":"com.apple.springboard"}],"nodes":{"1":{"elementType":1,"children":["2"],"frame":[0,0,428,926]},"2":{"elementType":44,"label":"'"$(cat label)"'"}}}'
+        else
+          [ "$1" = swipe ] && echo Photos > label
+          echo '{"ok":true}'
+        fi
+        """.write(to: script, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
+        return (IosHostSystemChannel(udid: "fake", tool: script.path), dir)
+    }
+
+    private func calls(_ dir: URL) throws -> [String] {
+        try String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8).split(separator: "\n").map(String.init)
+    }
+
+    /// A swipe goes out as digitizer units, the hold beside the duration, and is
+    /// bracketed by two reads so `changed` is compared rather than assumed.
+    @Test func aDragGoesOutInDigitizerUnitsWithItsHoldAndIsCompared() throws {
+        let (channel, dir) = try fakeDevice()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let r = try channel.swipe(from: (214, 0), to: (214, 463), durationMs: 1000, holdMs: 500, gesture: "drag")
+        #expect(try calls(dir) == ["tree", "swipe 32768 0 32768 32768 1000 500", "tree"])
+        #expect(r.dispatched && r.changed == true)
+        #expect(r.via == "drag:214,0->214,463")
+    }
+
+    @Test func aSwipeWithAnEndOffScreenIsRefusedBeforeAnythingMoves() throws {
+        let (channel, dir) = try fakeDevice()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let r = try channel.swipe(from: (214, 463), to: (500, 463), durationMs: 300, holdMs: 0, gesture: "swipe")
+        #expect(!r.dispatched)
+        #expect(r.refusal?.contains("500,463 is outside the 428x926 screen") == true)
+        #expect(try calls(dir) == ["tree"])
+    }
+
+    /// An unknown button is refused with the ones that exist, and never sent;
+    /// a known one is sent by name and claims no change it did not check.
+    @Test func buttonsAreSentByNameAndAnUnknownOneIsRefusedWithTheList() throws {
+        let (channel, dir) = try fakeDevice()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let siri = try channel.button("siri")
+        #expect(!siri.dispatched && siri.available == IosHostSystemChannel.buttons)
+        let lock = try channel.button("lock")
+        #expect(lock.dispatched && lock.changed == nil)
+        #expect(try calls(dir) == ["button lock"])
+    }
 }

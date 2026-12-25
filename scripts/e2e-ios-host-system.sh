@@ -9,7 +9,9 @@
 # installed (scripts/e2e-ios-device.sh installs it); `reticle-device` built
 # (cargo build --release --manifest-path reticle-device/Cargo.toml).
 #
-# It sends the app under test to the background (Home) and brings it back, and it
+# It sends the app under test to the background (Home) and brings it back, pages the
+# home screen and back, pulls down Notification Center, opens one icon's menu, steps
+# the volume up and back down, and (RETICLE_E2E_LOCK=1 only) locks and unlocks. It
 # dismisses nothing it did not raise: if a system modal is already up, the run
 # stops and says so, because tapping someone else's alert is not this script's call.
 # One exception: the Apple Account verification prompt iOS keeps raising on a test
@@ -53,11 +55,72 @@ esac
 echo "== HOME =="
 OUT="$("${SYS[@]}" home)"; echo "$OUT"
 expect "$OUT" "dispatched via=home" "Home is dispatched"
-sleep 1
-OUT="$("${SYS[@]}" tree home)"; echo "$OUT" | head -5
+# Home on a later home-screen page scrolls back to the first, which reads as a
+# SpringBoard with no icons until it lands: wait for it rather than a fixed second.
+for _ in 1 2 3 4 5; do sleep 1; OUT="$("${SYS[@]}" tree home 2>&1)" && break; done
+echo "$OUT" | head -5
 expect "$OUT" "process=com.apple.springboard" "SpringBoard is in front after Home"
 expect "$OUT" "unrecognized:44" "the home screen reads as icons"
 expect "$OUT" "read=walk" "the tree is walked on the session's subscription, not read from a new one's dumps"
+
+icons() { "${SYS[@]}" tree home | grep 'unrecognized:44' | sed -E 's/ @\[.*//' | sort; }
+size() { "${SYS[@]}" tree home | sed -nE '1,3s/.*@\[0,0 ([0-9]+)x([0-9]+)\].*/\1 \2/p' | head -1; }
+read -r W H <<<"$(size)"
+[ -n "${W:-}" ] || fail "the home screen reported no screen frame"
+
+echo "== SWIPE =="
+# Page the home screen and come back: the icons on screen change, then match again.
+# A phone on its last page pages the other way.
+PAGE="$(icons)"
+OUT="$("${SYS[@]}" swipe --from "$((W * 9 / 10)),$((H / 2))" --to "$((W / 10)),$((H / 2))")"; echo "$OUT"
+expect "$OUT" "dispatched via=swipe:" "a swipe is dispatched"
+BACK=("$((W / 10)),$((H / 2))" "$((W * 9 / 10)),$((H / 2))")
+if [ "$(icons)" = "$PAGE" ]; then
+  "${SYS[@]}" swipe --from "$((W / 10)),$((H / 2))" --to "$((W * 9 / 10)),$((H / 2))" >/dev/null
+  BACK=("$((W * 9 / 10)),$((H / 2))" "$((W / 10)),$((H / 2))")
+fi
+sleep 1
+[ "$(icons)" != "$PAGE" ] && echo "  ok: the home screen paged" || fail "the icons did not change after a swipe either way"
+"${SYS[@]}" swipe --from "${BACK[0]}" --to "${BACK[1]}" >/dev/null; sleep 1
+[ "$(icons)" = "$PAGE" ] && echo "  ok: paging back shows the same icons" || fail "paging back did not return to the first page"
+# From the top edge left of the notch: Notification Center, which Home puts away.
+OUT="$("${SYS[@]}" swipe --from "$((W / 4)),0" --to "$((W / 4)),$((H * 2 / 3))")"; echo "$OUT"
+sleep 1
+OUT="$("${SYS[@]}" overlay)"; echo "$OUT" | head -4
+case "$OUT" in *"overlay: none"*) fail "Notification Center did not come down" ;; *) echo "  ok: a top-edge swipe pulled a system layer over the screen" ;; esac
+"${SYS[@]}" home >/dev/null; sleep 1
+expect "$("${SYS[@]}" overlay)" "overlay: none" "Home put it away"
+OUT="$("${SYS[@]}" swipe --from 5,5 --to "$((W + 50)),5" || true)"; echo "$OUT"
+expect "$OUT" "outside the" "a swipe that leaves the screen is refused"
+
+echo "== DRAG =="
+# A hold is what a swipe lacks: held on an icon, the finger opens the icon's menu
+# (a SpringBoard layer with no icons). It moves a few points only, so nothing is
+# picked up and the layout is untouched; Home closes the menu.
+read -r IX IY IW IH <<<"$("${SYS[@]}" tree home | grep -m1 'unrecognized:44.*@\[' | sed -E 's/.*@\[([0-9]+),([0-9]+) ([0-9]+)x([0-9]+)\].*/\1 \2 \3 \4/')"
+CX=$((IX + IW / 2)); CY=$((IY + IH / 3))
+OUT="$("${SYS[@]}" drag --from "$CX,$CY" --to "$CX,$((CY + 8))" --hold 700 --duration 100)"; echo "$OUT"
+expect "$OUT" "dispatched via=drag:" "a drag is dispatched"
+sleep 1
+OUT="$("${SYS[@]}" overlay)"; echo "$OUT" | head -6
+case "$OUT" in *"overlay: none"*) fail "holding on an icon opened nothing" ;; *) echo "  ok: the hold reached the icon as a long press" ;; esac
+"${SYS[@]}" home >/dev/null; sleep 1
+expect "$("${SYS[@]}" overlay)" "overlay: none" "Home closed the menu"
+
+echo "== BUTTONS =="
+# The volume HUD is a SpringBoard element whose value is the level: up, then down,
+# lands back where it was.
+vol() { "${SYS[@]}" tree home | sed -nE 's/.*value=([0-9]+%).*/\1/p' | head -1; }
+OUT="$("${SYS[@]}" button volume-up)"; echo "$OUT"
+expect "$OUT" "dispatched via=button:volume-up" "volume-up is dispatched"
+UP="$(vol)"
+"${SYS[@]}" button volume-down >/dev/null
+DOWN="$(vol)"; echo "volume: $UP after up, $DOWN after down"
+[ -n "$UP" ] && [ -n "$DOWN" ] && [ "$UP" != "$DOWN" ] && echo "  ok: the volume keys move the HUD's level" \
+  || fail "the volume HUD did not show two different levels ($UP / $DOWN)"
+OUT="$("${SYS[@]}" button reticle-no-such-button)"; echo "$OUT"
+expect "$OUT" "refused via=button:reticle-no-such-button" "an unknown button is refused"
+expect "$OUT" "volume-up" "the refusal lists the buttons that exist"
 
 echo "== REFUSALS =="
 OUT="$("${SYS[@]}" tap --label "reticle-no-such-control")"; echo "$OUT"
@@ -117,6 +180,27 @@ echo "== SCREENSHOT =="
 OUT="$("${SYS[@]}" screenshot --out "$TMP/shot.png")"; echo "$OUT"
 expect "$OUT" "via=system-host:display" "the picture names its source"
 file "$TMP/shot.png" | grep -q "PNG image" || fail "not a PNG"
+
+echo "== LOCK =="
+# Lock, wake, and swipe up to unlock. Opt-in (RETICLE_E2E_LOCK=1) on a phone you
+# know has no passcode: one with a passcode is left locked, and unlocking it is not
+# this script's call. Measured on iOS 27.0.1: lockdown's PasswordProtected read
+# "false" on a phone whose next wake still asked for its 6-digit passcode, so the
+# script cannot decide this for you.
+if [ "${RETICLE_E2E_LOCK:-}" != "1" ]; then
+  echo "  skip: set RETICLE_E2E_LOCK=1 on a phone with no passcode"
+else
+  "${SYS[@]}" home >/dev/null; sleep 1
+  OUT="$("${SYS[@]}" button lock)"; echo "$OUT"
+  expect "$OUT" "dispatched via=button:lock" "lock is dispatched"
+  sleep 1.5
+  OUT="$("${SYS[@]}" tree home 2>&1 || true)"; echo "$OUT" | head -3
+  expect "$OUT" "system modal is covering" "the lock screen replaced the home screen"
+  "${SYS[@]}" button lock >/dev/null; sleep 1.5
+  "${SYS[@]}" swipe --from "$((W / 2)),$((H - 4))" --to "$((W / 2)),$((H / 3))" >/dev/null; sleep 1.5
+  OUT="$("${SYS[@]}" tree home)"; echo "$OUT" | head -3
+  expect "$OUT" "unrecognized:44" "woken and unlocked: the home screen is back"
+fi
 
 echo "== STOP =="
 OUT="$("${SYS[@]}" stop)"; echo "$OUT"

@@ -60,7 +60,7 @@ struct DeviceLease: Codable, Equatable {
         case "launch", "inject", "mutate": return true
         // `prepare`/`stop` start and stop the runner, whose automation session
         // is exclusive on the device; the rest are input.
-        case "system": return ["prepare", "stop", "tap", "type", "home", "activate"].contains(sub ?? "")
+        case "system": return ["prepare", "stop", "tap", "swipe", "drag", "type", "home", "button", "activate"].contains(sub ?? "")
         default: return false
         }
     }
