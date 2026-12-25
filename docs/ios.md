@@ -72,7 +72,7 @@ own `accessibilityActivate()` — the navigation/tap path that also works on a
 real device.
 
 **Discovering a region is not the same as being able to drive it**, and on a real
-device (no HID) that distinction is the whole story. What `activate` can reach is
+device (`act` has no HID there) that distinction is the whole story. What `activate` can reach is
 decided by who handles the touch: a `UIControl`'s target-action, or a view /
 accessibility element that implements `accessibilityActivate()`. A view whose
 behaviour lives in a `UIGestureRecognizer` or in `touchesBegan/Ended` has no
@@ -289,10 +289,10 @@ evidence Reticle emits instead — is [boundaries.md](boundaries.md). What follo
 the iOS **mechanism** detail behind the rows that are platform-specific: why the
 limit exists, what was measured, and which route was tried and rejected.
 
-- **Coordinate gestures on a real device are synthesized inside the app.** The host
-  cannot reach a device with anything HID-shaped, so `act tap` (selector,
-  `--region` or `--point`), `act swipe`, `act drag` and `act scroll-to` are carried
-  by the agent: a `UITouch` placed in the application's own `UITouchesEvent` and
+- **Coordinate gestures on a real device are synthesized inside the app.** The
+  host's CoreDevice HID path serves only the `system` channel (below), so `act tap`
+  (selector, `--region` or `--point`), `act swipe`, `act drag` and `act scroll-to`
+  are carried by the agent: a `UITouch` placed in the application's own `UITouchesEvent` and
   delivered through `-sendEvent:` — the call UIKit makes for a finger. Hit-testing,
   gesture recognizers, scroll views and momentum therefore behave exactly as they
   do under one, which is what activation could never do. Measured on an iPhone 13
