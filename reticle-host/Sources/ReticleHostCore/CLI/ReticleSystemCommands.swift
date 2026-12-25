@@ -13,7 +13,7 @@ import ReticleProtocol
 enum ReticleSystemCommands {
 
     static let usage = """
-    usage: reticle system <prepare|status|stop|overlay|tree|tap|type|home|activate|screenshot> [options]
+    usage: reticle system <prepare|status|stop|overlay|tree|tap|swipe|drag|type|home|button|activate|screenshot> [options]
 
       prepare --team <id>   (runner) build, sign and install the runner on the device (once)
       status                whether the channel can reach the device
@@ -22,11 +22,24 @@ enum ReticleSystemCommands {
       tree [what]           read a named target: home | <bundle-id> (default: topmost)
       tap --label <text>    tap a labelled control on the system layer
       tap --point <x,y>     tap an absolute screen coordinate
+      swipe --from <x,y> --to <x,y> [--duration <ms>]
+                            (host) one finger across the screen, any process: page the home
+                            screen, scroll a list; from the top edge, left of the notch it
+                            pulls down Notification Center, right of it Control Center
+                            (default --duration 300)
+      drag --from <x,y> --to <x,y> [--hold <ms>] [--duration <ms>]
+                            (host) press and HOLD first, then move: picks an item up (a
+                            home-screen icon) where a swipe would scroll or tap
+                            (default --hold 500, --duration 1000)
       type --text <text>    (host) paste into the focused field of the app in front, for an
                             app without the agent; answers the paste prompt, reads back what
                             landed, and puts the user's pasteboard back
       screenshot [--out f]  display-level PNG, including whatever covers the app
       home                  press Home (sends the app under test to the background)
+      button <name>         (host) press a hardware button: home, lock, volume-up,
+                            volume-down, play-pause. `lock` turns the display off; press it
+                            again to wake, then `swipe` up from the bottom edge to unlock
+                            (a device with a passcode stays locked)
       activate --package <bundle>
                             bring an app back to the front WITHOUT restarting it
 
@@ -52,6 +65,8 @@ enum ReticleSystemCommands {
         case "overlay": try await overlay(args)
         case "tree": try await tree(args)
         case "tap": try await tap(args)
+        case "swipe", "drag": try await swipe(args, gesture: sub!)
+        case "button": try await button(args)
         case "type": try await type(args)
         case "screenshot": try await screenshot(args)
         case "home": try await home(args)
@@ -230,18 +245,60 @@ enum ReticleSystemCommands {
             }
             return
         }
-        guard let point = args.option("point") else {
+        guard args.option("point") != nil else {
             throw HelperError("system tap needs --label <text> or --point <x,y>")
         }
-        let parts = point.split(separator: ",")
-        guard parts.count == 2, let x = Double(parts[0]), let y = Double(parts[1]) else {
-            throw HelperError("--point wants two numbers: --point 120,480")
-        }
+        let (x, y) = try point(args, "point")
         if let host {
             print(try host.tap(x: x, y: y).describe)
         } else {
             print(try await makeBackend(args).act { try $0.tap(x: x, y: y) }.describe)
         }
+    }
+
+    static func swipe(_ args: Args, gesture: String) async throws {
+        guard args.option("from") != nil, args.option("to") != nil else {
+            throw HelperError("system \(gesture) needs --from <x,y> and --to <x,y>")
+        }
+        let (from, to) = (try point(args, "from"), try point(args, "to"))
+        let drag = gesture == "drag"
+        let duration = try milliseconds(args, "duration", default: drag ? 1000 : 300, min: 1)
+        let hold = drag ? try milliseconds(args, "hold", default: 500, min: 1) : 0
+        if !drag, args.option("hold") != nil {
+            throw HelperError("--hold is `system drag`'s: a swipe that holds first is a drag")
+        }
+        guard let host = try await hostChannel(args) else {
+            throw HelperError("system \(gesture) is host-only: the runner channel has no gesture path (drop --via runner)")
+        }
+        print(try host.swipe(from: from, to: to, durationMs: duration, holdMs: hold, gesture: gesture).describe)
+    }
+
+    static func button(_ args: Args) async throws {
+        guard let name = args.positional(2) else {
+            throw HelperError("system button needs a name: \(IosHostSystemChannel.buttons.joined(separator: ", "))")
+        }
+        guard let host = try await hostChannel(args) else {
+            throw HelperError("system button is host-only: the runner channel presses only Home (`system home`)")
+        }
+        print(try host.button(name).describe)
+    }
+
+    /// `--<flag> x,y` as two numbers.
+    static func point(_ args: Args, _ flag: String) throws -> (x: Double, y: Double) {
+        let parts = (args.option(flag) ?? "").split(separator: ",")
+        guard parts.count == 2, let x = Double(parts[0]), let y = Double(parts[1]) else {
+            throw HelperError("--\(flag) wants two numbers: --\(flag) 120,480")
+        }
+        return (x, y)
+    }
+
+    /// `--<flag> <ms>`, bounded so one gesture stays well inside a device call.
+    static func milliseconds(_ args: Args, _ flag: String, default value: Int, min: Int) throws -> Int {
+        guard let raw = args.option(flag) else { return value }
+        guard let ms = Int(raw), (min...10_000).contains(ms) else {
+            throw HelperError("--\(flag) wants milliseconds from \(min) to 10000 (got '\(raw)')")
+        }
+        return ms
     }
 
     static func type(_ args: Args) async throws {

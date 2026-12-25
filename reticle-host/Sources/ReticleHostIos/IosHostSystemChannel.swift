@@ -118,20 +118,46 @@ public struct IosHostSystemChannel: Sendable {
     }
 
     private func tap(x: Double, y: Double, before: HostAXTree, via: String) throws -> SystemActionResult {
+        try dispatch(points: [(x, y)], before: before, via: via) { ["tap"] + $0 }
+    }
+
+    /// One finger from `from` to `to`: down, held `holdMs` (0 for a swipe), moved
+    /// over `durationMs` with a report every 16 ms, and lifted. A swipe that
+    /// starts on the screen's top edge is what pulls down Notification Center
+    /// (left of the notch) and Control Center (right of it); a hold first is what
+    /// makes it a drag — measured on iOS 27.0.1, a 500 ms hold on a home-screen
+    /// icon opens its menu and a longer move then picks it up, where the same
+    /// path without the hold read as a tap.
+    public func swipe(from: (x: Double, y: Double), to: (x: Double, y: Double), durationMs: Int, holdMs: Int,
+                      gesture: String) throws -> SystemActionResult {
+        let via = "\(gesture):\(Int(from.x)),\(Int(from.y))->\(Int(to.x)),\(Int(to.y))"
+        return try dispatch(points: [from, to], before: try readTree(), via: via) {
+            ["swipe"] + $0 + [String(durationMs), String(holdMs)]
+        }
+    }
+
+    /// Place `points` on the screen `before` was read from, send what `request`
+    /// builds from them (digitizer units, x then y), and compare a read after.
+    private func dispatch(points: [(x: Double, y: Double)], before: HostAXTree, via: String,
+                          request: ([String]) -> [String]) throws -> SystemActionResult {
         guard let screen = before.screenSize else {
             throw HelperError("the device reported no screen frame; cannot place a coordinate")
         }
-        guard let (nx, ny) = HostAXTree.normalize(x: x, y: y, screen: screen) else {
-            return SystemActionResult(
-                dispatched: false, targetProcess: before.frontBundle, via: via,
-                refusal: "coordinate is outside the \(Int(screen.width))x\(Int(screen.height)) screen"
-            )
+        var units: [String] = []
+        for p in points {
+            guard let (nx, ny) = HostAXTree.normalize(x: p.x, y: p.y, screen: screen) else {
+                return SystemActionResult(
+                    dispatched: false, targetProcess: before.frontBundle, via: via,
+                    refusal: "coordinate \(Int(p.x)),\(Int(p.y)) is outside the \(Int(screen.width))x\(Int(screen.height)) screen"
+                )
+            }
+            units += [String(nx), String(ny)]
         }
-        _ = try call(["tap", String(nx), String(ny)])
+        _ = try call(request(units))
         let after = try readTree()
         return SystemActionResult(
             dispatched: true,
-            // Compared, not assumed: a tap that moved nothing is a real outcome.
+            // Compared, not assumed: a gesture that moved nothing is a real outcome.
             changed: before.signature != after.signature,
             targetProcess: before.frontBundle, via: via
         )
@@ -244,6 +270,25 @@ public struct IosHostSystemChannel: Sendable {
             after = try read()
         }
         result.readback = HostAXTree.typed(text, before: before, after: after)
+    }
+
+    /// Hardware buttons `reticle-device button` presses, each measured on iOS
+    /// 27.0.1: `lock` turns the display off (the tree reads the lock screen) and,
+    /// pressed again, back on; the volume keys step the volume HUD's value
+    /// (25% -> 31% -> 37% and back); `play-pause` handed the now-playing slot to
+    /// Music on a device that was playing nothing. Siri is left out: it was off
+    /// on the measuring device, so a press could not be told from a dropped one.
+    public static let buttons = ["home", "lock", "volume-up", "volume-down", "play-pause"]
+
+    /// Press a hardware button. `changed` is not checked: what a button does
+    /// lands at its own pace (a HUD, a dimmed display), and the caller reads it.
+    public func button(_ name: String) throws -> SystemActionResult {
+        guard Self.buttons.contains(name) else {
+            return SystemActionResult(dispatched: false, via: "button:\(name)", refusal: "no such button",
+                                      available: Self.buttons)
+        }
+        _ = try call(["button", name])
+        return SystemActionResult(dispatched: true, changed: nil, targetProcess: Self.springboard, via: "button:\(name)")
     }
 
     public func home() throws -> SystemActionResult {

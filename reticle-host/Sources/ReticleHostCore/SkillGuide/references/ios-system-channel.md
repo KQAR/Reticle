@@ -6,7 +6,7 @@ own window, SpringBoard, Home. `reticle system …` is the second channel, and t
 only one that reaches those. It has two backends:
 
 - **host** (default) — driven from this Mac over a CoreDevice tunnel by
-  `reticle-device`, which ships beside the CLI. Touch and Home go through a HID
+  `reticle-device`, which ships beside the CLI. Touch, swipe and the hardware buttons go through a HID
   connection backboardd routes into any process, and reads come from the device's
   own cross-process accessibility tree. **Nothing is installed on the device**: no
   runner, no signing team, no resident process.
@@ -117,7 +117,32 @@ reticle --target ios system tap --label "Allow"      # a labelled control on the
 reticle --target ios system tap --point 120,480      # absolute screen coordinate
 reticle --target ios system home                     # backgrounds the app under test
 reticle --target ios system activate --package <bundle-id>   # foreground it again, no restart
+reticle --target ios system swipe --from 380,500 --to 60,500 # one finger; --duration ms (300)
+reticle --target ios system drag --from <x,y> --to <x,y>     # press and hold first: --hold ms (500), --duration ms (1000)
+reticle --target ios system button volume-up         # home|lock|volume-up|volume-down|play-pause
 ```
+
+`swipe`, `drag` and `button` are host-channel only (`--via runner` is refused).
+What a swipe reaches, measured on iOS 27.0.1: it pages the home screen, scrolls a
+list inside an app, and pulls down Notification Center from the top edge left of
+the notch or Control Center from right of it (`system home` puts either away).
+A swipe up from the bottom edge does NOT go Home or open the app switcher (it
+lands in the app as a scroll); use `system home`.
+`drag` is a swipe that holds still first; that hold is what makes iOS read a
+press: on a home-screen icon it opens the icon's menu, where the same path with no
+hold is a tap that launches the app. A long drag of an icon puts the home screen in
+edit mode and moves the icon, and one that ends on another icon makes a folder, so
+drag icons only when that is the point. A point off the screen is refused before
+anything moves.
+
+`button` reports `changed=unchecked`: a button's effect is often in no tree (the
+volume HUD is, as `value=NN%`, but only while it shows). `lock` locks; a second
+`lock` wakes it to the lock screen, and a swipe up from the bottom edge unlocks a
+phone **with no passcode only**. One with a passcode stays locked and nothing here
+can type it, so do not lock a phone you were not told is passcode-less. `play-pause`
+is delivered (the now-playing module took the Music app), but whether it toggles
+playback was not observed. Siri's button is not offered: on the measured phone Siri
+was off, so its effect could not be seen.
 
 An action reports `dispatched` and `changed` **separately**, so "delivered but
 nothing moved" is a stateable outcome rather than a success. On the host channel

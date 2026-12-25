@@ -189,4 +189,32 @@ struct CommandSurfaceTests {
         #expect(await ReticleCLI.run(["--version"]) == 0)
         #expect(await ReticleCLI.run(["-v"]) == 0)
     }
+
+    /// `system` dispatches in its own file, so its subcommands were checked
+    /// nowhere: every one its switch handles must be named both in the top-level
+    /// help line and in `system`'s own usage.
+    @Test func everySystemSubcommandIsInBothUsageLines() throws {
+        let text = try source("ReticleSystemCommands.swift")
+        guard let start = text.range(of: "static func dispatch"),
+              let end = text.range(of: "// MARK: - Commands", range: start.upperBound..<text.endIndex) else {
+            Issue.record("ReticleSystemCommands.dispatch not found")
+            return
+        }
+        let body = String(text[start.upperBound..<end.lowerBound])
+        let pattern = try NSRegularExpression(pattern: #"case ((?:"[^"]+"(?:, )?)+):"#)
+        var handled: Set<String> = []
+        for m in pattern.matches(in: body, range: NSRange(body.startIndex..., in: body)) {
+            let labels = (body as NSString).substring(with: m.range(at: 1))
+            for raw in labels.components(separatedBy: ", ") { handled.insert(raw.trimmingCharacters(in: CharacterSet(charactersIn: "\""))) }
+        }
+        #expect(handled.count > 5)
+        let top = ReticleCLI.help.split(separator: "\n").first { $0.contains("system prepare|") }.map(String.init) ?? ""
+        let own = ReticleSystemCommands.usage.split(separator: "\n").first.map(String.init) ?? ""
+        for sub in handled.sorted() {
+            #expect(top.contains("|\(sub)|") || top.contains("system \(sub)|") || top.hasSuffix("|\(sub)"),
+                    "ReticleCLI.help's system line does not name '\(sub)'")
+            #expect(own.contains("|\(sub)|") || own.contains("<\(sub)|") || own.contains("|\(sub)>"),
+                    "ReticleSystemCommands.usage does not name '\(sub)'")
+        }
+    }
 }

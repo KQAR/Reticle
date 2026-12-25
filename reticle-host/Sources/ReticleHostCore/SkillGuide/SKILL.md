@@ -839,8 +839,8 @@ What a device cannot do **in-process** is touch UI the app does not own: a syste
 alert, the keyboard's own window, SpringBoard, Home. Those are refused by name (`no
 window of this process contains that point`), never reported as dispatched — and
 that refusal now has a path beside it rather than being a dead end: the
-out-of-process **system channel** (`reticle system overlay|tree|tap|home|activate|
-screenshot`) reads and drives exactly that layer, from the Mac over a CoreDevice
+out-of-process **system channel** (`reticle system overlay|tree|tap|swipe|drag|
+home|button|activate|screenshot`) reads and drives exactly that layer, from the Mac over a CoreDevice
 tunnel (or a separate XCUITest runner with `--via runner`).
 It is a different channel with a different reach — one accessibility layer, no view
 class, no DOM, no regions — so its results are never the app's own tree. Setup and

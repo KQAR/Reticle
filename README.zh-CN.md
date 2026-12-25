@@ -203,8 +203,8 @@ agent 遵循的内容。某个版本改了 stub 本身(比如它的 description)
   event surface(Hummingbird 2.25.0),捕获代理在独立的 `ReticleNetworkLane` target 里,
   iOS 后端在 `ReticleHostIos` 里。
 - `reticle-device`——iOS 真机的 **system 通道**,从 Mac 侧驱动(Rust,基于 MIT 的
-  `idevice` crate):能触达任意进程的 CoreDevice HID 点击与 Home 键,以及设备自己的
-  跨进程无障碍树。设备上不用装任何东西。
+  `idevice` crate):能触达任意进程的 CoreDevice HID 输入(点击、单指滑动与拖动、
+  Home / 锁屏 / 音量 / 播放暂停键),以及设备自己的跨进程无障碍树。设备上不用装任何东西。
 - `reticle-runner-ios`——system 通道的后备(`--via runner`):一个常驻的进程外 XCUITest
   runner,独立于被测 app。它能触达进程内 agent 结构性够不到的东西(系统权限弹窗、
   SpringBoard、Home 手势),但看到的深度远不如后者(只有无障碍一层——没有视图类名、

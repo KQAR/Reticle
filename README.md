@@ -235,8 +235,8 @@ arm64 runner. `AGENTS.md` has the packaging and version-lockstep rules.
   via Hummingbird 2.25.0, with the capture proxy in its own `ReticleNetworkLane`
   target and the iOS backend in `ReticleHostIos`.
 - `reticle-device` — the **system channel** for iOS real devices, driven from the
-  Mac (Rust, over the MIT `idevice` crate): a CoreDevice HID tap or Home press that
-  reaches any process, and the device's own cross-process accessibility tree.
+  Mac (Rust, over the MIT `idevice` crate): CoreDevice HID taps, swipes and hardware
+  buttons that reach any process, and the device's own cross-process accessibility tree.
   Nothing is installed on the device.
 - `reticle-runner-ios` — the system channel's fallback (`--via runner`): a resident
   out-of-process XCUITest runner, independent of the app under test. It reaches
