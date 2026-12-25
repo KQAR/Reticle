@@ -279,25 +279,36 @@ struct IosHostSystemChannelTests {
         return (IosHostSystemChannel(udid: "fake", tool: script.path), dir)
     }
 
+    /// `call` goes through `Shell.runSync`, which blocks its thread until a task on
+    /// the cooperative pool finishes. A synchronous `@Test` runs ON that pool, so a
+    /// few of these in parallel on a small CI runner left no thread for the task and
+    /// hung the whole run. Run the channel on a GCD thread instead.
+    private func offPool<T: Sendable>(_ body: @escaping () throws -> T) async throws -> T {
+        nonisolated(unsafe) let body = body
+        return try await withCheckedThrowingContinuation { c in
+            DispatchQueue.global().async { c.resume(with: Result { try body() }) }
+        }
+    }
+
     private func calls(_ dir: URL) throws -> [String] {
         try String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8).split(separator: "\n").map(String.init)
     }
 
     /// A swipe goes out as digitizer units, the hold beside the duration, and is
     /// bracketed by two reads so `changed` is compared rather than assumed.
-    @Test func aDragGoesOutInDigitizerUnitsWithItsHoldAndIsCompared() throws {
+    @Test func aDragGoesOutInDigitizerUnitsWithItsHoldAndIsCompared() async throws {
         let (channel, dir) = try fakeDevice()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let r = try channel.swipe(from: (214, 0), to: (214, 463), durationMs: 1000, holdMs: 500, gesture: "drag")
+        let r = try await offPool { try channel.swipe(from: (214, 0), to: (214, 463), durationMs: 1000, holdMs: 500, gesture: "drag") }
         #expect(try calls(dir) == ["tree", "swipe 32768 0 32768 32768 1000 500", "tree"])
         #expect(r.dispatched && r.changed == true)
         #expect(r.via == "drag:214,0->214,463")
     }
 
-    @Test func aSwipeWithAnEndOffScreenIsRefusedBeforeAnythingMoves() throws {
+    @Test func aSwipeWithAnEndOffScreenIsRefusedBeforeAnythingMoves() async throws {
         let (channel, dir) = try fakeDevice()
         defer { try? FileManager.default.removeItem(at: dir) }
-        let r = try channel.swipe(from: (214, 463), to: (500, 463), durationMs: 300, holdMs: 0, gesture: "swipe")
+        let r = try await offPool { try channel.swipe(from: (214, 463), to: (500, 463), durationMs: 300, holdMs: 0, gesture: "swipe") }
         #expect(!r.dispatched)
         #expect(r.refusal?.contains("500,463 is outside the 428x926 screen") == true)
         #expect(try calls(dir) == ["tree"])
@@ -305,12 +316,12 @@ struct IosHostSystemChannelTests {
 
     /// An unknown button is refused with the ones that exist, and never sent;
     /// a known one is sent by name and claims no change it did not check.
-    @Test func buttonsAreSentByNameAndAnUnknownOneIsRefusedWithTheList() throws {
+    @Test func buttonsAreSentByNameAndAnUnknownOneIsRefusedWithTheList() async throws {
         let (channel, dir) = try fakeDevice()
         defer { try? FileManager.default.removeItem(at: dir) }
         let siri = try channel.button("siri")
         #expect(!siri.dispatched && siri.available == IosHostSystemChannel.buttons)
-        let lock = try channel.button("lock")
+        let lock = try await offPool { try channel.button("lock") }
         #expect(lock.dispatched && lock.changed == nil)
         #expect(try calls(dir) == ["button lock"])
     }
