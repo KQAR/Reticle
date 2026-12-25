@@ -315,11 +315,40 @@ limit exists, what was measured, and which route was tried and rejected.
   no window of this process holds is refused by name (`no window of this process
   contains that point`) rather than reported as dispatched. Closing that would need
   a separate authority. **The `system` command family is that authority**: by default
-  from the host over a CoreDevice tunnel (`reticle-device`: HID touch/Home plus the
+  from the host over a CoreDevice tunnel (`reticle-device`: HID touch, swipe/drag and hardware buttons plus the
   device's own cross-process accessibility tree, nothing installed on the device),
   or through the XCUITest runner (`reticle-runner-ios`, `--via runner`). The
   in-process limit above is unchanged; the reach was added ALONGSIDE it.
-  Mechanism notes, all measured on an iPhone 13 Pro Max / iOS 26:
+
+  What the host channel's HID reaches, measured on an iPhone 13 Pro Max / iOS
+  27.0.1 over USB, each with a side effect read back from the device tree:
+
+  - **One-finger swipe** (contact, a position report every 16 ms, release; 300 ms
+    by default): paged the home screen (10 icons → 25, 6 shared — the dock) and
+    back to the same set; scrolled a list in Settings (18 rows → 20, 4 shared — the
+    navigation chrome); from the top edge left of the notch pulled down
+    Notification Center, right of it Control Center.
+  - **Drag = hold, then move** (500 ms hold by default, the parameter
+    swift-device-use uses): on a home-screen icon it opened the icon's menu; the
+    same path with no hold launched the app. Held then moved 1 s, it put the home
+    screen in edit mode and moved the icon — and dropped on another icon, made a
+    folder.
+  - **Buttons** (consumer page, held 80–100 ms): volume-up/down stepped the HUD's
+    value 25% → 31% → 37% and back; lock blacked the display (a 46 KB screenshot)
+    and a second press woke it; play-pause moved the now-playing module from
+    "not playing" to the Music app, the toggle itself not observed (nothing to
+    play). Siri (0xCF) changed nothing, but Siri was switched off on that phone,
+    so it is left out rather than called broken.
+  - **Unlocking:** a swipe up from the bottom edge unlocked a phone with no
+    passcode. Later the same phone asked for its 6-digit passcode while lockdown's
+    `PasswordProtected` still read `false`, so that value cannot tell a script
+    whether locking is safe.
+  - **Two fingers at once** (a probe; no command): `send_multitouch` with two
+    contacts pinching out in Safari grew a page text element's frame from
+    378×38 to 938×94, and pinching in restored it. Multi-touch reaches the
+    device; a `pinch` command would be built on it.
+
+  Mechanism notes for the runner, all measured on an iPhone 13 Pro Max / iOS 26:
 
   - The runner is granted a **backboardd HID connection**
     (`HID connection … bundleID:dev.reticle.runner.xctrunner successful`) — the

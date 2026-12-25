@@ -122,8 +122,8 @@ panel's visual language — the token spec (colors, type, surface ladder) the
   path is guarded by `scripts/e2e-proxy.sh`.
 - `reticle-device`: the **system channel**'s default backend (Rust, cargo, outside
   both builds; ships beside `reticle-host`). One invocation = one CoreDevice tunnel
-  to a real iPhone = one action, answered as one JSON line: a HID tap or Home press
-  backboardd routes into any process, the device's own cross-process
+  to a real iPhone = one action, answered as one JSON line: a HID tap, swipe or button
+  press backboardd routes into any process, the device's own cross-process
   accessibility tree (remoteAX), an app launch, a display screenshot. Depends only
   on the MIT `idevice` crate. Driven by `IosHostSystemChannel`, which maps the tree
   onto `SystemObservation` — nothing is installed on the device.
