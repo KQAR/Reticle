@@ -102,21 +102,15 @@ async fn main() {
     }
 }
 
-const USAGE: &str =
-    "usage: reticle-device <udid> <probe|tree|tap|swipe|home|button|launch|screenshot|paste|pasteboard-restore|stop> …";
+const USAGE: &str = "usage: reticle-device <udid> <probe|tree|tap|swipe|home|button|launch|screenshot|paste|pasteboard-restore|stop> …";
 
 /// How often a moving finger reports its position: one 60 Hz frame. A slower
 /// stream makes a fast flick read as a jump; a faster one only adds reports.
 const FRAME: Duration = Duration::from_millis(16);
 
 /// Hardware buttons by name: (HID Consumer page 0x0C usage, how long it is held).
-const BUTTONS: &[(&str, u64, u64)] = &[
-    ("home", 0x40, 80),
-    ("lock", 0x30, 100),
-    ("volume-up", 0xE9, 80),
-    ("volume-down", 0xEA, 80),
-    ("play-pause", 0xCD, 80),
-];
+const BUTTONS: &[(&str, u64, u64)] =
+    &[("home", 0x40, 80), ("lock", 0x30, 100), ("volume-up", 0xE9, 80), ("volume-down", 0xEA, 80), ("play-pause", 0xCD, 80)];
 
 async fn dispatch(args: &[String]) -> R<Json> {
     let (udid, op) = match args {
@@ -444,9 +438,10 @@ impl Session {
 
     /// Press and release a named hardware button (see `BUTTONS`).
     async fn button(&mut self, name: &str) -> R<Json> {
-        let &(_, usage, hold) = BUTTONS.iter().find(|b| b.0 == name).ok_or_else(|| {
-            format!("unknown button '{name}'; buttons: {}", BUTTONS.iter().map(|b| b.0).collect::<Vec<_>>().join(", "))
-        })?;
+        let &(_, usage, hold) = BUTTONS
+            .iter()
+            .find(|b| b.0 == name)
+            .ok_or_else(|| format!("unknown button '{name}'; buttons: {}", BUTTONS.iter().map(|b| b.0).collect::<Vec<_>>().join(", ")))?;
         let b = self.buttons().await?;
         b.send_button(0x0C, usage, ButtonState::Down).await?;
         tokio::time::sleep(Duration::from_millis(hold)).await;
