@@ -15,8 +15,16 @@ this document is a to-do list except that one.
 
 ## The goal, and the one scope decision
 
-The end goal is **post-development E2E verification**: an agent drives a finished
-feature on a real device and checks each step.
+Reticle is **the evidence layer between AI agents and the real, running app**: it lets
+an agent see what a live Android or iOS app is showing, operate it precisely, and get
+a faithful record of what happened. Whether the result is right is the caller's call.
+("Real" means the app as it actually runs, on a physical device, an emulator or a
+simulator.)
+
+It has two uses, and it is built for both: **debugging during development**, and
+**E2E verification once a feature is finished**, where an agent drives it end to end
+and checks each step. The test for adding a feature: does it make the evidence more
+accurate or more complete? If not, it stays out.
 
 **Reticle provides evidence, not verdicts.** The product verbs are *observe / drive
 / capture*, never *assert*. It emits state, trees, network events, screenshots and
@@ -24,6 +32,10 @@ action traces; the agent (or a human, or a test framework) decides whether a ste
 passed. Consequence, binding on every item below: no `assert`/`expect` primitive
 ever enters the protocol or the CLI. What gets optimized instead is evidence
 quality — structured, diffable, comparable.
+
+**The `system` channel has a bounded job**: handling UI that covers the app under test
+or takes the flow out of it (a system alert, the home screen, a jump to another app).
+It is not a general-purpose remote control for the phone.
 
 The defining line: **no root, no repackage, no byte-code hooking.** And three
 ceilings that are structural rather than Android-specific, so no platform will
@@ -197,16 +209,18 @@ through the application's own `UITouchesEvent`), text goes through `UIKeyInput`,
 controls can be activated directly.
 
 What was genuinely another process — a system alert, the remote keyboard's own
-window, SpringBoard, Home / app-switcher gestures — is reached by the **system
-channel** (`reticle-runner-ios`, driven by `reticle system …`): a resident XCUITest
-runner with its own signing and lifecycle, added alongside the in-process path
-rather than inside it, and typed apart from it (`SystemObservation`, never `Node`)
-because it sees one accessibility layer and nothing more. Round trip:
-`scripts/e2e-ios-system.sh`.
+window, SpringBoard, Home — is reached by the **system channel** (`reticle system …`).
+By default it runs from the Mac over a CoreDevice tunnel (`reticle-device`: HID input
+plus the device's own accessibility tree, nothing installed on the device); the
+fallback, `--via runner`, is a resident XCUITest runner (`reticle-runner-ios`) with
+its own signing and lifecycle. Either way it sits alongside the in-process path
+rather than inside it, and is typed apart from it (`SystemObservation`, never `Node`)
+because it sees one accessibility layer and nothing more. Round trips:
+`scripts/e2e-ios-host-system.sh` and, for the runner, `scripts/e2e-ios-system.sh`.
 
-What is left here is only reach, not capability: the runner is a real-device path
-(prepare needs the repo checkout, Xcode and a signing team), so a simulator keeps
-using system-pipeline HID.
+What is left here is only reach, not capability: the system channel is a real-device
+path, so a simulator keeps using system-pipeline HID. Only the runner needs the repo
+checkout, Xcode and a signing team.
 
 ### 6. Phase remainders — S–L, additive
 
