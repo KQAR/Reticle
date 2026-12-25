@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.25.0 - 2026-12-25
+
+The iOS system channel can swipe, drag and press the hardware buttons.
+
+Numbered a MINOR: three new `system` subcommands. Nothing that worked before
+changes, and `--json` output keeps its shape.
+
+- **`reticle system swipe|drag|button` (real iOS device, host channel).**
+  `system swipe --from x,y --to x,y [--duration ms]` is one finger moving
+  across the screen. On iOS 27.0.1 it paged the home screen, scrolled a list
+  inside an app, and pulled down Notification Center (top edge, left of the
+  notch) or Control Center (right of it). `system drag` holds still first
+  (`--hold`, 500 ms by default), which is what makes iOS read a press: on a
+  home-screen icon it opens the icon's menu, where the same path with no hold
+  is a tap. `system button home|lock|volume-up|volume-down|play-pause` presses
+  one hardware button and reports `changed=unchecked`, because a button's
+  effect is often in no tree. A point off the screen is refused before
+  anything moves. All three are refused with `--via runner` and take the
+  device lease.
+  - Not reached: a swipe up from the bottom edge lands in the app as a scroll,
+    never Home or the app switcher. Use `system home`. Siri's button is not
+    offered: its effect could not be observed on the test phone.
+  - `scripts/e2e-ios-host-system.sh` gains SWIPE / DRAG / BUTTONS sections,
+    plus LOCK, which runs only with `RETICLE_E2E_LOCK=1` on a phone you know
+    has no passcode.
+- **Docs.** README, roadmap and architecture docs state one positioning: the
+  evidence layer between AI agents and the running app. The `system` channel's
+  job is bounded to UI that covers the app or takes the flow out of it.
+
 ## 0.24.0 - 2026-12-18
 
 Two themes. **An action says what it did**: every `act` prints the before→after
