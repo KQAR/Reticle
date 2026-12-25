@@ -33,11 +33,13 @@ passed. Consequence, binding on every item below: no `assert`/`expect` primitive
 ever enters the protocol or the CLI. What gets optimized instead is evidence
 quality — structured, diffable, comparable.
 
-**The `system` channel has a bounded job**: handling UI that covers the app under test
-or takes the flow out of it (a system alert, the home screen, a jump to another app).
+**The `system` channel is for completing the verification of the app under test**: it
+handles UI outside the app, and triggers the system actions the app has to respond to.
 It is not a general-purpose remote control for the phone.
 
-The defining line: **no root, no repackage, no byte-code hooking.** And three
+The defining line: **no root, no repackage, no byte-code hooking.** Permanently out of
+scope because they cross it: pinning bypass, runtime CA-trust injection,
+capture-pipeline hooking / virtual-camera injection, binary reversing. And three
 ceilings that are structural rather than Android-specific, so no platform will
 "fix" them:
 
@@ -157,14 +159,11 @@ something on the way in.
 ### 3. Evidence assembly products — M each, nothing built
 
 The primitives exist and the agent assembles them by hand. Each of these packages
-them into something a human consumes directly; all three emit magnitudes, never
-grades. Do **A1 → A2** (A4 already landed as `replay gif`; A3 was dropped as
-specified — see below).
+them into something a human consumes directly; they emit magnitudes, never
+grades. Do **A2** first (A4 already landed as `replay gif`; A3 was dropped as
+specified — see below; A1 moved out — see
+[Investigated and dropped](#investigated-and-dropped)).
 
-- **A1 — PR evidence bot (`reticle review`).** Read a diff → drive a deterministic
-  flow to the affected screens → assemble trace + compact diff + network events +
-  screenshots into a PR comment. Reuses `act batch`, `--trace-output`, the session
-  timeline.
 - **A2 — visual regression (`reticle diff visual`).** Pixel-diff screenshots
   between builds with a change-region overlay. Complements structural diff:
   structural says "text/state changed", pixel says "layout/render drifted". The
@@ -236,27 +235,13 @@ checkout, Xcode and a signing team.
   schema'd and pinned from both languages; action/runtime payloads are not.
 - **Rule matcher predicates for headers/body** — S, *on demand only*. Add when a
   concrete case appears, not before.
+- **Report a connection whose client refuses the MITM certificate** — S, *measured*.
+  Plain HTTP and tunnels left undecrypted by scope are already marked on the event
+  (`scheme`, `tunnel`, `mitm`). But when a host is in `--proxy-ssl-hosts` and the
+  client rejects the certificate (pinning, or an untrusted CA), the lane writes no
+  event at all, so the traffic looks absent. It should be recorded as unobservable.
 
-### 7. Security-evidence lane — M each, nothing built
-
-Reticle is a **defensive evidence engine** here: observe, drive, capture. Out of
-scope permanently, because it crosses the no-hook line: pinning bypass, runtime
-CA-trust injection, capture-pipeline hooking / virtual-camera injection, binary
-reversing. Do **B2** first — it fits the deterministic-drive + mock shape best.
-
-- **B2 — risk-control flow regression harness.** Drive liveness / face-upload /
-  device-check flows, capture their calls to external verification services, and
-  use session rules to mock different external verdicts (trusted / untrusted /
-  degraded) so each client branch can be exercised deterministically.
-- **B1 — sensitive-data-in-transit evidence.** On the existing MITM lane: plaintext
-  flags, annotated positions of suspected sensitive fields (configurable patterns),
-  and an honest "opaque, not decrypted" annotation when a tunnel cannot be read.
-- **B3 — client security-posture snapshot (observe-only).** Debuggable flag,
-  user-CA/network-security-config annotations, WebView JS + mixed content, and the
-  component-exposure surface visible through reflection. Needs the `ui audit`
-  capability from item 6.
-
-### 8. Docs debt — S
+### 7. Docs debt — S
 
 The prior items are closed. What remains is structural:
 
@@ -313,6 +298,10 @@ The prior items are closed. What remains is structural:
   already was. That is the cheaper answer while the drifting surfaces are *behaviour
   tables* rather than *models*. Revisit codegen if a drift appears in the models
   themselves, where a fixture cannot describe the contract.
+- **B3 — client security-posture snapshot (observe-only).** Debuggable flag,
+  user-CA/network-security-config annotations, WebView JS + mixed content, and the
+  component-exposure surface visible through reflection. Needs the `ui audit`
+  capability from item 6. *Trigger:* an actual need for it appears.
 
 ---
 
@@ -443,6 +432,17 @@ experiment's code is on the `spike/remoteax-pushed-tree` branch.
 
 **L2 agent-assisted CA trust / pinning neutralization** — rejected; see the capture
 proxy decision above.
+
+**A1 — PR evidence bot (`reticle review`)** — moved out. Reading a diff, deciding which
+screens it affects and posting a comment are the calling agent's work; Reticle already
+supplies the material, so this fits a skill built on top.
+
+**B2 — risk-control flow regression harness** — moved out. The existing `act` and `rule`
+commands already compose into it; it is a way of using Reticle, not a new capability.
+
+**B1 — annotating suspected sensitive fields** — dropped. It is a guess made from
+patterns, and that judgement belongs to the caller. What is left of B1 is the
+refused-certificate gap in item 6.
 
 **Heap instance enumeration** — out of scope by construction; `am dumpheap`
 analyzed offline is the honest path.
