@@ -126,6 +126,8 @@ reticle --target ios system button volume-up         # home|lock|volume-up|volum
 What a swipe reaches, measured on iOS 27.0.1: it pages the home screen, scrolls a
 list inside an app, and pulls down Notification Center from the top edge left of
 the notch or Control Center from right of it (`system home` puts either away).
+A swipe up from the bottom edge does NOT go Home or open the app switcher (it
+lands in the app as a scroll); use `system home`.
 `drag` is a swipe that holds still first; that hold is what makes iOS read a
 press: on a home-screen icon it opens the icon's menu, where the same path with no
 hold is a tap that launches the app. A long drag of an icon puts the home screen in

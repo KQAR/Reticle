@@ -210,13 +210,18 @@ controls can be activated directly.
 
 What was genuinely another process — a system alert, the remote keyboard's own
 window, SpringBoard, Home — is reached by the **system channel** (`reticle system …`).
-By default it runs from the Mac over a CoreDevice tunnel (`reticle-device`: HID input
-plus the device's own accessibility tree, nothing installed on the device); the
+By default it runs from the Mac over a CoreDevice tunnel (`reticle-device`: HID taps, one-finger
+swipes and drags and the hardware buttons, plus the device's own accessibility tree,
+nothing installed on the device); the
 fallback, `--via runner`, is a resident XCUITest runner (`reticle-runner-ios`) with
 its own signing and lifecycle. Either way it sits alongside the in-process path
 rather than inside it, and is typed apart from it (`SystemObservation`, never `Node`)
 because it sees one accessibility layer and nothing more. Round trips:
 `scripts/e2e-ios-host-system.sh` and, for the runner, `scripts/e2e-ios-system.sh`.
+
+The app switcher is not in that reach: measured on iOS 27.0.1, a HID swipe up from
+the bottom edge, fast or slow, landed in the app as a scroll, while one down from the
+top edge did open Notification Center. Leaving the app is `system home`.
 
 What is left here is only reach, not capability: the system channel is a real-device
 path, so a simulator keeps using system-pipeline HID. Only the runner needs the repo

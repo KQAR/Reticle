@@ -167,11 +167,15 @@ swipe、drag、`scroll-to` 都在进程内合成（把 `UITouch` 放进 app 自�
 
 真正属于别的进程的东西——系统弹窗、远程键盘自己的窗口、SpringBoard、Home——现在由
 **system 通道**（`reticle system …`）触达。默认从 Mac 经 CoreDevice 隧道驱动
-（`reticle-device`：HID 输入加设备自己的无障碍树，设备上不用装任何东西）；后备是
+（`reticle-device`：HID 点击、单指滑动与拖动、硬件按键，加设备自己的无障碍树，设备上
+不用装任何东西）；后备是
 `--via runner`，一个常驻 XCUITest runner（`reticle-runner-ios`），有自己的签名与生命周期。
 两者都加在进程内路径旁边而不是塞进它里面，类型上也是分开的（`SystemObservation`，永远
 不是 `Node`）——因为只看得到一层无障碍信息。回路：`scripts/e2e-ios-host-system.sh`，
 runner 则是 `scripts/e2e-ios-system.sh`。
+
+应用切换器不在这个范围里：iOS 27.0.1 上实测，从底边上滑（快慢都试过）落进 app 成了
+滚动，而从顶边下滑能拉出通知中心。离开 app 用 `system home`。
 
 这里剩下的只是覆盖面而非能力：system 通道是真机路径，模拟器仍走系统管线的 HID。只有
 runner 才需要仓库、Xcode 和签名 team。

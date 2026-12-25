@@ -347,6 +347,9 @@ limit exists, what was measured, and which route was tried and rejected.
     contacts pinching out in Safari grew a page text element's frame from
     378×38 to 938×94, and pinching in restored it. Multi-touch reaches the
     device; a `pinch` command would be built on it.
+  - **Not reached: the bottom-edge gesture.** A swipe up from the bottom edge
+    (y 922–926, 250 ms or 2 s) landed in the app as a scroll, never Home or the
+    app switcher; `system home` is the button instead.
 
   Mechanism notes for the runner, all measured on an iPhone 13 Pro Max / iOS 26:
 
