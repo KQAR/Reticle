@@ -2,12 +2,14 @@
 
 [English](README.md) | **简体中文**
 
-Reticle 帮助 AI 编码 agent 在 **Android 与 iOS** 上构建并验证原生应用界面——它检查
-的是**正在运行**的应用本身,而不是源码或一张截图。
+Reticle 是 AI agent 的真机证据层:看清正在运行的 **Android / iOS** 应用,精确操作,
+并如实记录发生了什么。对不对,由调用方判断。
 
-Reticle 的职责是*定位并度量*屏幕上的内容:从实时的 view / 无障碍 /
-Compose-semantics / SwiftUI 树中解析出稳定的选择器和精确坐标,让 agent 能有把握地
-对正确的元素执行操作。一个 CLI、一份 wire 协议、一套命令面:用 `--target ios`
+开发中可以用它查清一个界面为什么长这样、为什么这样响应;功能做完后,可以用它端到端
+跑一遍。这里的"真机"指正在运行的真实应用,实体设备和模拟器都支持。
+
+选择器和坐标都取自实时的 view / 无障碍 / Compose-semantics / SwiftUI 树,不靠读源码
+推断,也不靠看截图猜。一个 CLI、一份 wire 协议、一套命令面:用 `--target ios`
 切换平台(默认 `android`)。
 
 `adb`、Espresso、UiAutomator、XCUITest 这类工具能构建、启动或驱动应用。Reticle 补上的是
@@ -18,7 +20,10 @@ Compose-semantics / SwiftUI 树中解析出稳定的选择器和精确坐标,让
 
 - **少靠截图猜。** agent 通过原生 view 树、无障碍/语义元数据、截图和日志来检查
   正在运行的应用。
-- **少漏 UI 问题。** Reticle 针对实时界面检查布局、命中测试和设计偏差。
+- **给的是量出来的值。** 几何、样式、点击区域和遮挡关系都从实时界面读取,单位可以
+  直接比较。应该是多少,由调用方决定。
+- **读不到会说明原因。** 遇到读不到的东西(比如第三方 WebView 内核里的页面、没有读取
+  通道的样式属性),Reticle 会点名并给出原因,而不是回一个看起来合理的空结果。
 - **能精确定位到单个 View 内部。** 协议勾选行、"高亮即链接"的文本、自绘控件,
   常常把多个点击目标塞进同一个节点。Reticle 能把它们拆解到具体短语(见下文)。
 - **更快的开发循环。** 紧凑观察(compact observation)和运行时 UI 变更让 agent
@@ -36,7 +41,7 @@ CLI 通过 `adb forward` 与之通信。agent 在进程内捕获实时 UI 树;CL
 | 与运行中的应用通信 | 进程内 `ReticleServer` 监听 `127.0.0.1`,经 `adb forward` 抵达。 | 同一个 loopback server,模拟器直连、真机走 `iproxy`。 |
 | 捕获 UI | `WindowManagerGlobal` 根 + 反射 View 属性,合并 Compose **semantics** 树。 | `UIWindow` + 反射 UIKit 属性,合并 SwiftUI 的**无障碍**元素(`axElement`)。 |
 | 读嵌入式 Web 内容 | `android.webkit.WebView` 上的只读 DOM 桥。**第三方内核**(X5/TBS、UC)根本无法桥接——标记为 `dom:unsupported-kernel`,而不是报成一个空页面。 | `WKWebView` 上同一套桥;iOS 只有一个 web 引擎,内核那种情况不会出现。 |
-| 合成输入 | `adb shell input`(tap / swipe / drag / type)——公开且稳定。 | 模拟器用 CoreSimulator HID;真机没有 host 可达的 HID 面,用进程内 `act activate`。 |
+| 合成输入 | `adb shell input`(tap / swipe / drag / type)——公开且稳定。 | 模拟器用 CoreSimulator HID。真机上,app 内的手势在进程内合成;别的进程的 UI(系统弹窗、桌面)走独立的 `system` 通道(`reticle-device`,经 CoreDevice HID)。 |
 | 选择器解析 | 语义树优先、view 树 frame 兜底;`testId` / `resourceId` / `css` / `ref` / `label` / 原始坐标点——两端同一套顺序。 | 同上,由 `reticle-protocol/fixtures/selector-resolution.cases.json` 从两种语言双向钉住。 |
 
 两条规则在两个平台都成立:loopback 端口按 bundle id / `applicationId` 逐应用派生、
@@ -197,7 +202,10 @@ agent 遵循的内容。某个版本改了 stub 本身(比如它的 description)
   loopback HTTP、CoreSimulator HID)。`reticle serve` 持有本机 daemon 的 session /
   event surface(Hummingbird 2.25.0),捕获代理在独立的 `ReticleNetworkLane` target 里,
   iOS 后端在 `ReticleHostIos` 里。
-- `reticle-runner-ios`——iOS 真机的 **system 通道**:一个常驻的进程外 XCUITest
+- `reticle-device`——iOS 真机的 **system 通道**,从 Mac 侧驱动(Rust,基于 MIT 的
+  `idevice` crate):能触达任意进程的 CoreDevice HID 点击与 Home 键,以及设备自己的
+  跨进程无障碍树。设备上不用装任何东西。
+- `reticle-runner-ios`——system 通道的后备(`--via runner`):一个常驻的进程外 XCUITest
   runner,独立于被测 app。它能触达进程内 agent 结构性够不到的东西(系统权限弹窗、
   SpringBoard、Home 手势),但看到的深度远不如后者(只有无障碍一层——没有视图类名、
   没有 DOM、没有样式、没有 region)。由 `reticle system …` 驱动;其结果类型是

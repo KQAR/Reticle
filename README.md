@@ -2,14 +2,18 @@
 
 **English** | [简体中文](README.zh-CN.md)
 
-Reticle helps AI coding agents build and verify native app interfaces on
-**Android and iOS** by inspecting the app that is actually running — not just the
-source code or a screenshot.
+Reticle is the evidence layer between AI agents and the real, running app. It lets
+an agent see what a live **Android or iOS** app is showing, operate it precisely,
+and get a faithful record of what happened. Whether the result is right is the
+caller's call.
 
-Reticle's job is to *locate and measure* what's on screen: resolve stable
-selectors and precise coordinates from the live view / accessibility /
-Compose-semantics / SwiftUI tree so an agent can act on the right element with
-confidence. One CLI, one wire protocol, one command surface: `--target ios`
+Use it while building, to find out why a screen looks or behaves the way it does,
+and once a feature is finished, to run it end to end. Physical devices, emulators
+and simulators all work.
+
+Selectors and coordinates come from the live view / accessibility /
+Compose-semantics / SwiftUI tree, not from the source code or a guess at a
+screenshot. One CLI, one wire protocol, one command surface: `--target ios`
 selects the platform (default `android`).
 
 Tools like `adb`, Espresso, UiAutomator and XCUITest can build, launch, or drive
@@ -21,8 +25,12 @@ work.
 
 - **Less guessing from screenshots.** Agents inspect the running app through
   native view trees, accessibility/semantics metadata, screenshots, and logs.
-- **Fewer missed UI issues.** Reticle checks layout, hit testing, and design
-  drift against the live interface.
+- **Measured values.** Geometry, styles, tap regions and occlusion are read from
+  the live interface, in units you can compare. What they ought to be is up to the
+  caller.
+- **Gaps come with a reason.** When Reticle cannot read something, such as a page in
+  a third-party WebView kernel or a style property with no channel to it, it says so
+  and says why, instead of returning an empty result that looks plausible.
 - **Precise targeting inside one View.** Agreement rows, "highlighted = link"
   text, and self-drawn controls often pack several tap targets into a single
   node. Reticle resolves them down to the specific phrase (see below).
@@ -42,7 +50,7 @@ input.
 | Talk to the running app | In-process `ReticleServer` on `127.0.0.1`, reached via `adb forward`. | Same loopback server, reached directly (simulator) or over `iproxy` (device). |
 | Capture the UI | `WindowManagerGlobal` roots + reflected View properties, merged with the Compose **semantics** tree. | `UIWindow`s + reflected UIKit properties, merged with SwiftUI's **accessibility** elements (`axElement`). |
 | Read embedded web content | Read-only DOM bridge on `android.webkit.WebView`. A **third-party kernel** (X5/TBS, UC) cannot be bridged at all — marked `dom:unsupported-kernel` rather than reported as an empty page. | Same bridge on `WKWebView`; iOS has one web engine, so the kernel case cannot arise. |
-| Synthesize input | `adb shell input` (tap / swipe / drag / type) — public and stable. | CoreSimulator HID on the simulator; in-process `act activate` on a device, which has no host-reachable HID surface. |
+| Synthesize input | `adb shell input` (tap / swipe / drag / type) — public and stable. | CoreSimulator HID on the simulator. On a device, gestures inside the app are synthesized in-process; another process's UI (a system alert, the home screen) goes through the separate `system` channel (`reticle-device`, over CoreDevice HID). |
 | Selector resolution | Semantic tree first, view-tree frames as fallback; `testId` / `resourceId` / `css` / `ref` / `label` / raw point — one order for both platforms. | Same, pinned from both languages by `reticle-protocol/fixtures/selector-resolution.cases.json`. |
 
 Two rules hold on both platforms. The loopback port is derived per-app from the

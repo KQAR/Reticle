@@ -13,13 +13,20 @@
 
 ## 目标，以及唯一的范围决定
 
-最终目标是**开发完成后的 E2E 校验**：agent 在真机上把一个做完的功能端到端跑一遍，
-逐步检查。
+Reticle 是 **AI agent 的真机证据层**：看清正在运行的 Android / iOS 应用，精确操作，
+并如实记录发生了什么。对不对，由调用方判断。（"真机"指正在运行的真实应用，实体设备和
+模拟器都算。）
+
+它有两个使用场景，不是二选一：**开发中调试**，以及**功能完成后的 E2E 校验**——由 agent
+把功能端到端跑一遍，逐步检查。加功能的判断标准：它能让证据更准或更全吗？不能就不做。
 
 **Reticle 只提供证据，不下判定。** 产品动词是 *observe / drive / capture*，绝不是
 *assert*。它输出状态、树、网络事件、截图、操作 trace；由 agent（或人，或测试框架）
 判断这一步过没过。由此推出一条对下文每一项都生效的约束：协议和 CLI 永远不会引入
 `assert`/`expect` 原语。要优化的是证据质量——结构化、可 diff、可比较。
+
+**`system` 通道的范围是有限的**：它用来处理挡住或离开被测 App 的界面（系统弹窗、桌面、
+跳转到别的 App），不做通用的手机遥控。
 
 底线：**无 root、无重打包、无字节码 hook。** 以及三条结构性（而非 Android 特有）的
 天花板，换个平台也不会"变好"：
@@ -158,14 +165,16 @@ session 时间线已经把 UI 操作 + 网络 + 截图统一了，但一次校�
 swipe、drag、`scroll-to` 都在进程内合成（把 `UITouch` 放进 app 自己的 `UITouchesEvent`
 再 `-sendEvent:`），打字走 `UIKeyInput`，控件也可以直接激活。
 
-真正属于别的进程的东西——系统弹窗、远程键盘自己的窗口、SpringBoard、Home / 应用切换
-手势——现在由 **system 通道**（`reticle-runner-ios`，命令是 `reticle system …`）触达：
-一个常驻 XCUITest runner，独立进程、自己的签名与生命周期，加在进程内路径旁边而不是塞进
-它里面，类型上也是分开的（`SystemObservation`，永远不是 `Node`）——因为它只看得到一层
-无障碍信息。回路：`scripts/e2e-ios-system.sh`。
+真正属于别的进程的东西——系统弹窗、远程键盘自己的窗口、SpringBoard、Home——现在由
+**system 通道**（`reticle system …`）触达。默认从 Mac 经 CoreDevice 隧道驱动
+（`reticle-device`：HID 输入加设备自己的无障碍树，设备上不用装任何东西）；后备是
+`--via runner`，一个常驻 XCUITest runner（`reticle-runner-ios`），有自己的签名与生命周期。
+两者都加在进程内路径旁边而不是塞进它里面，类型上也是分开的（`SystemObservation`，永远
+不是 `Node`）——因为只看得到一层无障碍信息。回路：`scripts/e2e-ios-host-system.sh`，
+runner 则是 `scripts/e2e-ios-system.sh`。
 
-这里剩下的只是覆盖面而非能力：runner 是真机路径（prepare 需要仓库、Xcode 和签名 team），
-模拟器仍走系统管线的 HID。
+这里剩下的只是覆盖面而非能力：system 通道是真机路径，模拟器仍走系统管线的 HID。只有
+runner 才需要仓库、Xcode 和签名 team。
 
 ### 6. 阶段遗留 — S–L，纯增量
 
