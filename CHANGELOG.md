@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Android `act scroll-to` and `act wheel` run in the host**, over the same
+  `snapshot` and `input` calls as `tap` (#326). `scroll-to` is now one
+  implementation for both platforms, so on Android it also takes `--label`, and on
+  iOS the result names the `source` and `ref` it resolved. On Android a row that is only
+  partly inside the list now counts as found when a tap can reach it, and the reported
+  point is the reachable one, as it already was on iOS. An unknown `--direction` is refused up front on both.
+
 ## 0.26.0 - 2026-12-29
 
 Selectors aim at the screen on top, every action leaves a record, and the local

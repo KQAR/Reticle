@@ -114,6 +114,49 @@ struct AndroidActTests {
         await #expect(throws: HelperError.self) { _ = try await act("swipe") { $0.from = "1,2" } }
     }
 
+    /// `row` is realized only after the list has been dragged twice.
+    @Test func scrollToDragsInTheHostUntilTheRowIsBound() async throws {
+        final class List: HelperCalling, @unchecked Sendable {
+            var methods: [String] = [], drags: [[String: Any]] = []
+            func call(_ method: String, _ params: [String: Any]) throws -> [String: Any] {
+                methods.append(method)
+                if method == "input" { drags.append(params); return ["ok": true] }
+                let bound = drags.count >= 2
+                let row = bound ? #","row":{"ref":"row","parentRef":"list","kind":"view","typeName":"T","testId":"row40","isVisible":true,"frame":{"x":0,"y":50,"width":100,"height":21}}"# : ""
+                let json = #"""
+                {"schemaVersion":1,"capturedAtMillis":0,"platform":"android","rootRef":"r0",
+                 "screen":{"size":{"width":100,"height":200},"density":3},"nodes":{
+                  "r0":{"ref":"r0","kind":"application","typeName":"App","children":["list"]},
+                  "list":{"ref":"list","parentRef":"r0","kind":"view","typeName":"RecyclerView","resourceId":"rows","isVisible":true,
+                          "children":[\#(bound ? "\"row\"" : "")],"scroll":{"canScrollDown":true},
+                          "frame":{"x":0,"y":0,"width":100,"height":200}}\#(row)}}
+                """#
+                return ["snapshot": try JSONSerialization.jsonObject(with: Data(json.utf8))]
+            }
+        }
+        let list = List()
+        var request = ActRequest(gesture: "scroll-to", package: "p", selector: HostSelector(testId: "row40"))
+        request.noToastProbe = true
+        let raw = try await AndroidBackend(list).act(request).raw
+        #expect(!list.methods.contains("act"), "scroll-to no longer reaches the helper's act")
+        #expect(list.drags.count == 2 && raw["swipes"] as? Int == 2)
+        #expect(list.drags[0]["kind"] as? String == "drag" && list.drags[0]["durationMs"] as? Int == 700)
+        #expect(list.drags[0]["from"] as? String == "50,160" && list.drags[0]["to"] as? String == "50,40")
+        // Whole pixels and `found=1`, the form callers already grep for.
+        #expect("\(raw["found"]!) \(raw["settled"]!) \(raw["x"]!) \(raw["y"]!)" == "1 1 50 60")
+        #expect(raw["container"] as? String == "rows" && raw["direction"] as? String == "down")
+        #expect(raw["ref"] as? String == "row" && raw["source"] as? String == "semantic:testId")
+    }
+
+    @Test func scrollToRefusesAMissingSelectorAndAnUnknownDirectionBeforeAnyInput() async {
+        let transport = SnapshotTransport(Self.screen)
+        await #expect(throws: HelperError.self) { _ = try await act("scroll-to", transport: transport) }
+        await #expect(throws: HelperError.self) {
+            _ = try await act("scroll-to", HostSelector(testId: "pay"), transport: transport) { $0.direction = "sideways" }
+        }
+        #expect(!transport.methods.contains("input"))
+    }
+
     @Test func hideKeyboardIsTheHelpersOneCall() async throws {
         let (out, t) = try await act("hide-keyboard") { $0.noToastProbe = true }
         #expect(t.methods == ["hideKeyboard"])

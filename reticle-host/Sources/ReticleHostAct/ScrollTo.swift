@@ -3,14 +3,17 @@ import ReticleHostShared
 import ReticleProtocol
 
 /// `act scroll-to`: drag a scrollable container until the selector resolves to a
-/// point inside it, then confirm the position stopped moving. The twin of the
-/// Kotlin helper's `HelperScrollTo`, and it exists for the same measured reason: a
+/// point inside it, then confirm the position stopped moving. It exists because a
 /// lazy list (SwiftUI `List`, `RecyclerView`) realizes only its visible window, so
 /// `list.item40` has no node at all and `tap` can never reach it.
 ///
 /// Slow drags on purpose: a flick leaves the list decelerating after the gesture
 /// returns, so the point reported would already be stale for the next command.
 /// `settled` says whether the position was confirmed to have stopped.
+///
+/// Success is `act tap`'s own resolution plus containment in the scrolling
+/// container, never `isVisible` (a weak per-platform proxy): if this reports found,
+/// the very next `tap` resolves the same way.
 ///
 /// The platform supplies `fetch` and `drag`; `via` names its input surface in the
 /// result.
@@ -33,8 +36,15 @@ public struct ScrollTo {
 
     public func run(_ params: [String: Any]) async throws -> [String: Any] {
         let selector = ActParams.selector(params)
+        if selector.testId == nil, selector.resourceId == nil, selector.cssSelector == nil,
+           selector.ref == nil, selector.label == nil {
+            throw HelperError("scroll-to needs a selector (--test-id / --resource-id / --css / --ref / --label)")
+        }
         let maxSwipes = Int((params["maxSwipes"] as? String) ?? "") ?? 12
         let requested = (params["direction"] as? String)?.lowercased()
+        if let requested, !["down", "up", "left", "right"].contains(requested) {
+            throw HelperError("scroll-to: unknown --direction '\(requested)' (down/up/left/right)")
+        }
         var swipes = 0
         var lastDirection: String?
         // Locked after the first pick: re-choosing per iteration made an absent
@@ -45,19 +55,20 @@ public struct ScrollTo {
         while true {
             let snapshot = try await fetch()
             let container = try Self.scrollContainer(snapshot, params)
-            if let point = Self.resolvedInside(snapshot, params, container: container) {
-                let settled = await confirmSettled(params, container: container, first: point)
+            if let hit = Self.resolvedInside(snapshot, params, container: container) {
+                let (target, stable) = await confirmSettled(params, first: hit)
                 var out: [String: Any] = [
                     "gesture": "scroll-to", "via": via, "found": true, "swipes": swipes,
-                    "x": settled.point.x, "y": settled.point.y, "settled": settled.stable,
+                    "x": target.point.x, "y": target.point.y, "source": target.source, "settled": stable,
                 ]
+                if let ref = target.ref { out["ref"] = ref }
                 if let lastDirection { out["direction"] = lastDirection }
-                if let container { out["container"] = container.testId ?? container.ref }
+                if let container { out["container"] = container.testId ?? container.resourceId ?? container.ref }
                 return out
             }
             guard let container, let frame = container.frame, let scroll = container.scroll else {
                 throw HelperError("scroll-to found no scrollable container on screen, so "
-                    + "\(selector.describe()) cannot be scrolled into view" + Self.scrollHint(snapshot))
+                    + "\(selector.describe()) cannot be scrolled into view. " + SelectorDiagnostics.pointMiss(snapshot, selector))
             }
             let direction = requested ?? lockedDirection ?? Self.firstDirection(scroll)
             lockedDirection = direction
@@ -84,11 +95,11 @@ public struct ScrollTo {
             try await drag(from, to, 700, snapshot.screen.size)
             lastDirection = direction
             swipes += 1
-            try? await Task.sleep(for: .seconds(0.35))
+            try await Task.sleep(for: .seconds(0.35))
         }
     }
 
-    static func resolvedInside(_ snapshot: Snapshot, _ params: [String: Any], container: Node?) -> Point? {
+    static func resolvedInside(_ snapshot: Snapshot, _ params: [String: Any], container: Node?) -> SelectorResolution.Resolved? {
         guard let resolved = try? ActTargeting.resolveTarget(params, snapshot: snapshot) else { return nil }
         // The match must be something INSIDE the list, not the list. A scroll host
         // captures the concatenated text of every row it has realized, so a
@@ -101,10 +112,10 @@ public struct ScrollTo {
         // the tap lands on the wheel instead.
         if matchedTheContainer(resolved.ref, container: container, snapshot: snapshot) { return nil }
         let point = resolved.point
-        guard let frame = container?.frame else { return point }
+        guard let frame = container?.frame else { return resolved }
         let inside = point.x >= frame.x && point.x <= frame.x + frame.width
             && point.y >= frame.y && point.y <= frame.y + frame.height
-        return inside ? point : nil
+        return inside ? resolved : nil
     }
 
     /// True when the selector resolved to the scroll container itself, to an
@@ -129,23 +140,23 @@ public struct ScrollTo {
     /// Poll until the target resolves to the same point twice — the list stopped —
     /// or the budget runs out. Reports the freshest point either way.
     func confirmSettled(
-        _ params: [String: Any], container: Node?, first: Point
-    ) async -> ActTargeting.SettledPoint {
+        _ params: [String: Any], first: SelectorResolution.Resolved
+    ) async -> (target: SelectorResolution.Resolved, stable: Bool) {
         let deadline = Date().addingTimeInterval(2.0)
         var previous = first
         while Date() < deadline {
             try? await Task.sleep(for: .seconds(0.2))
-            guard let snapshot = try? await fetch() else { return .init(point: previous, stable: false) }
+            guard let snapshot = try? await fetch() else { return (previous, false) }
             let fresh = (try? Self.scrollContainer(snapshot, params)).flatMap { $0 }
-            guard let point = Self.resolvedInside(snapshot, params, container: fresh) else {
-                return .init(point: previous, stable: false)
+            guard let current = Self.resolvedInside(snapshot, params, container: fresh) else {
+                return (previous, false)
             }
-            if abs(point.x - previous.x) < 1, abs(point.y - previous.y) < 1 {
-                return .init(point: point, stable: true)
+            if abs(current.point.x - previous.point.x) < 1, abs(current.point.y - previous.point.y) < 1 {
+                return (current, true)
             }
-            previous = point
+            previous = current
         }
-        return .init(point: previous, stable: false)
+        return (previous, false)
     }
 
     /// The container to scroll: an explicit `--container`, else the largest

@@ -265,11 +265,10 @@ internal object HelperDeviceCommands {
     }
 
     /**
-     * The gestures that still run in the helper: `scroll-to`, `wheel` and `type`.
-     * Everything else — tap, swipe, drag, hide-keyboard, wait — is orchestrated by
-     * the host over `snapshot` / `input` / `hideKeyboard`, and so is the envelope
-     * around EVERY gesture (`--verify`, the trace, the Toast Queue watch): the host
-     * wraps these three too, so this returns the bare gesture result.
+     * The one gesture that still runs in the helper: `type`. Everything else is
+     * orchestrated by the host over `snapshot` / `input` / `hideKeyboard`, and so is
+     * the envelope around EVERY gesture (`--verify`, the trace, the Toast Queue
+     * watch), so this returns the bare gesture result.
      */
     fun act(params: JsonObject): JsonElement {
         val sub = params.str("gesture") ?: throw CliError("act needs 'gesture'")
@@ -278,12 +277,9 @@ internal object HelperDeviceCommands {
         device.ensureDeviceReady()
         val input = InputBackend(device)
         return when (sub) {
-            "scrollTo", "scroll-to" -> HelperScrollTo.run(input, device, pkg, params)
-            "wheel" -> HelperWheel.run(input, device, pkg, params)
             "type" -> HelperTypeText.typeText(input, device, pkg, params)
             else -> throw CliError(
-                "unknown act gesture '$sub' (the helper runs scroll-to/wheel/type; " +
-                    "tap/swipe/drag/hide-keyboard/wait run in the host)"
+                "unknown act gesture '$sub' (the helper runs only type; every other gesture runs in the host)"
             )
         }
     }

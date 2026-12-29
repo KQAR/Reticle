@@ -116,9 +116,8 @@ used when the node is gone or the runtime is unreachable, and the result's
 
 **Who runs `act` (#326).** The host orchestrates every gesture and the envelope
 around it — `--verify`, the action trace, the Toast Queue watch — over the
-capture and input primitives below. `wait`, `tap`, `swipe`, `drag` and
-`hide-keyboard` never reach the helper's `act`; `scroll-to`, `wheel` and `type`
-still run there, and the host sends them WITHOUT any envelope key (`verify*`,
+capture and input primitives below. Only `type`
+still runs in the helper's `act`, and the host sends it WITHOUT any envelope key (`verify*`,
 `trace*`, `noToastProbe`), so the helper's `act` returns the bare gesture result.
 
 | Method | Params | Result |
@@ -135,7 +134,7 @@ still run there, and the host sends them WITHOUT any envelope key (`verify*`,
 | `input` | `kind` (req): `tap` (`x`, `y`), `swipe` / `drag` (`from`, `to` as "x,y", `durationMs?` — 300 / 1000), `text` (`text`, `perCharDelayMs?`), `keyevent` (`keys`: array of key codes), `paste` | `{ "ok": bool, "stderr"? }` — one `adb shell input`, nothing decided. The ASCII check and shell escaping of `text` stay here (device I/O) |
 | `toastWatch` | `op: "start"`, `package` → `{ "token" }`; `op: "stop"`, `token` → `{ "toasts": [ { "summary", "kind", "duration?" } ] }` | The Toast Queue watch an action is wrapped in (a text toast is in no window of the app). The sampling thread and dumpsys parsing stay in the helper. A token not stopped within 60s is reaped — the helper is shared across commands — and `stop` of an unknown token is an empty list |
 | `hideKeyboard` | `package` (req) | `{ "gesture": "hideKeyboard", "via", "wasVisible"?, "keyboardVisible"? }` — agent IMM first; `KEYCODE_ESCAPE` when the agent is unreachable (`via` says so, and the state is then unknown) |
-| `act` | `gesture` (`scroll-to` / `wheel` / `type` — every other gesture runs in the host), `package` (req); selector or `alias` + `aliasEntry`; scroll-to: `container?`, `direction?`, `maxSwipes?`; wheel: `to` (a value) or `toIndex`; type: `text`, `submit?` (perform the focused field's IME editor action after typing — agent `/editor-action` preferred, `KEYCODE_ENTER` fallback), `clear?`, `typeDelayMs?` | `{ "gesture", ... }` — the bare gesture result; the host adds `verify`, `trace` and any `toast*` fields. type with `submit` adds `"submit": { "via", "action?" }`. Host `act batch --file` hands each step to the same host orchestration; it is not a separate helper method — step keys are these protocol field names (so `resourceId`, `ref`, `point`, `alias`, `region` all work in steps). |
+| `act` | `gesture` (`type` — every other gesture runs in the host), `package` (req); selector or `alias` + `aliasEntry`; `text`, `submit?` (perform the focused field's IME editor action after typing — agent `/editor-action` preferred, `KEYCODE_ENTER` fallback), `clear?`, `typeDelayMs?` | `{ "gesture", ... }` — the bare gesture result; the host adds `verify`, `trace` and any `toast*` fields. type with `submit` adds `"submit": { "via", "action?" }`. Host `act batch --file` hands each step to the same host orchestration; it is not a separate helper method — step keys are these protocol field names (so `resourceId`, `ref`, `point`, `alias`, `region` all work in steps). |
 | `mutate` | `package` (req), `property`, `value`, selector | `{ "applied", "ref", "previousValue" }` |
 | `logs` | `package` (req) | `{ "entries": [ { "level", "message" }, ... ] }` (app-authored runtime logs) |
 | `logcat` | `serial?` | `{ "lines": [ "<agent logcat>", ... ] }` (process-wide; works without a runtime) |
