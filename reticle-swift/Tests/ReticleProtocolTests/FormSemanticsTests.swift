@@ -110,6 +110,22 @@ final class FormSemanticsTests: XCTestCase {
         XCTAssertNil(snap.nodes["valid"]?.domInvalidMessage())
     }
 
+    func testACaptionAndTheControlItNamesResolveToTheControl() throws {
+        // A form states a field's name in a separate element, so ONE string belongs
+        // to two nodes in different subtrees. Only one of them does anything.
+        let form = snapshot([
+            Node(ref: "caption", parentRef: "root", kind: .domNode, typeName: "DOMElement", role: "span", text: "Education"),
+            Node(ref: "control", parentRef: "root", kind: .domNode, typeName: "DOMElement", role: "combobox",
+                 contentDescription: "Education", isInteractive: true, expanded: false),
+        ])
+        XCTAssertEqual(try Render.labelMatch(form, "Education")?.ref, "control")
+        // Two ACTIONABLE matches stay a refusal: that is the case the rule is for.
+        let two = snapshot(["a", "b"].map {
+            Node(ref: $0, parentRef: "root", kind: .domNode, typeName: "DOMElement", role: "button", text: "Delete", isInteractive: true)
+        })
+        XCTAssertThrowsError(try Render.labelMatch(two, "Delete"))
+    }
+
     func testTheStateSurvivesTheWire() throws {
         let snap = snapshot([
             field("box", role: "checkbox", label: "Accept", checked: .off),

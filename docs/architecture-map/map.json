@@ -799,7 +799,7 @@
         },
         {
           "title": "Resolve through the Swift protocol",
-          "detail": "SelectorResolution in ReticleProtocol — the twin of reticle-core's Kotlin SelectorResolver. Both are pinned by selector-resolution.cases.json, which exists because the two had silently drifted on every rule.",
+          "detail": "SelectorResolution in ReticleProtocol — the one implementation, for both platforms, pinned by selector-resolution.cases.json.",
           "nodes": [
             "host-ios",
             "proto-swift",
@@ -901,7 +901,7 @@
         },
         {
           "title": "Two implementations, one table",
-          "detail": "Android resolves in SelectorResolver (Kotlin, in reticle-core), iOS in SelectorResolution (Swift, in ReticleProtocol) — both in the module the fixture describes. selector-resolution.cases.json is the authority for every rule above.",
+          "detail": "SelectorResolution (Swift, in ReticleProtocol) resolves for both platforms. selector-resolution.cases.json is the authority for every rule above.",
           "nodes": [
             "helper",
             "host-ios",
@@ -968,7 +968,7 @@
         },
         {
           "title": "Refs are shared, twins are pinned",
-          "detail": "A ref from any projection re-resolves to the same node — on Android to the same live View, because viewByRef replays the identical walk with the identical numbering. And each derivation exists exactly twice, Kotlin and Swift, because the Android helper and the iOS host are different binaries. CompactObservation drifted before the fixtures existed.",
+          "detail": "A ref from any projection re-resolves to the same node — on Android to the same live View, because viewByRef replays the identical walk with the identical numbering. And each derivation exists exactly twice, Kotlin and Swift, because the Android agent and the Swift host are different programs. CompactObservation drifted before the fixtures existed.",
           "nodes": [
             "proto-core",
             "proto-swift",

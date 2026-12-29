@@ -1,7 +1,6 @@
 import Foundation
 
-/// Matching a CSS selector against captured DOM nodes — the Swift twin of
-/// reticle-core's `CssSelectorMatch`.
+/// Matching a CSS selector against captured DOM nodes, for both platforms.
 ///
 /// `--css` used to be a string comparison against each node's captured
 /// `domCssSelector`, the full ancestor path the traversal script emits. Only a

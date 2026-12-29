@@ -8,14 +8,11 @@ import Foundation
 ///   "Use the semantic tree first for movement and input; fall back to view
 ///    frames only when no semantic match exists."
 ///
-/// This is the Swift half of a two-language contract: the Kotlin
-/// `SelectorResolver` in `reticle-helper` is the Android half, and both are
-/// pinned by `reticle-protocol/fixtures/selector-resolution.cases.json`. The
-/// fixture exists because the two HAD drifted — iOS never consulted the semantic
-/// tree, the two disagreed on whether a `--region` miss taps the whole node, and
-/// first-match lookups iterated an unordered dictionary, which in Swift is
-/// randomized per process. Change resolution here only together with a case
-/// there, or the other platform ships the old answer.
+/// One implementation, for both platforms (the Kotlin `SelectorResolver` went with
+/// #326), pinned by `reticle-protocol/fixtures/selector-resolution.cases.json`.
+/// The fixture exists because there were two and they HAD drifted: iOS never
+/// consulted the semantic tree, and they disagreed on whether a `--region` miss
+/// taps the whole node. Change resolution here together with a case there.
 public enum SelectorResolution {
 
     /// A resolved target: where to dispatch, how it was found, and the node it
@@ -173,7 +170,7 @@ public enum SelectorResolution {
         if let resourceId = selector.resourceId { return firstNode(snapshot, { $0.resourceId == resourceId }) }
         if let css = selector.cssSelector { return try CssSelectorMatch.find(snapshot, css) }
         if let ref = selector.ref { return snapshot.nodes[ref] }
-        // An ambiguous label PROPAGATES — the Kotlin twin throws here too. A
+        // An ambiguous label PROPAGATES. A
         // `try?` would collapse "unknowable" into "absent", the exact lie
         // `WaitVerdict` exists to prevent: the caller would read "the feature is
         // missing" where the truth is "the selector cannot be trusted".

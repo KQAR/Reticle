@@ -10,6 +10,9 @@
   screen. The action trace records where `type` tapped.
   **The helper's `act` RPC method is gone**: a client of `POST /helper/rpc` that sent it
   gets a 400. `editorAction` and `setClipboard` are new. The CLI is unaffected.
+- The Kotlin selector resolver, CSS matcher and tap-reach check are deleted: with every
+  gesture in the host nothing called them (#326). `reticle-core` no longer exports
+  `SelectorResolver`, `CssSelectorMatch` or `TapReach`.
 - **Android `act scroll-to` and `act wheel` run in the host**, over the same
   `snapshot` and `input` calls as `tap` (#326). `scroll-to` is now one
   implementation for both platforms, so on Android it also takes `--label`, and on

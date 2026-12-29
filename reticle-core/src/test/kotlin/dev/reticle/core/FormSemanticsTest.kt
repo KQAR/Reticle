@@ -3,7 +3,6 @@ package dev.reticle.core
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /**
@@ -216,45 +215,6 @@ class FormSemanticsTest {
         assertTrue(!plain.contains("collapsed") && !plain.contains("expanded"), "not a disclosure control: $plain")
         assertNull(snap.node("plain")!!.expanded)
         assertNull(snap.node("plain")!!.domHasPopup())
-    }
-
-    @Test
-    fun aCaptionAndTheControlItNamesResolveToTheControl() {
-        // A form states a field's name in a separate element and points the control
-        // at it, so ONE string legitimately belongs to two nodes in different
-        // subtrees. Refusing that as ambiguous left a coordinate as the only way in,
-        // for exactly the controls `--label` exists to reach.
-        val snap = snapshot(
-            Node(
-                ref = "caption", parentRef = "root", kind = NodeKind.domNode, typeName = "DOMElement",
-                role = "span", text = "Education", frame = Rect(60.0, 380.0, 300.0, 40.0),
-            ),
-            Node(
-                ref = "control", parentRef = "root", kind = NodeKind.domNode, typeName = "DOMElement",
-                role = "combobox", contentDescription = "Education",
-                frame = Rect(60.0, 430.0, 960.0, 120.0), isInteractive = true, expanded = false,
-            ),
-        )
-        val resolver = SelectorResolver(snap, SemanticTree.build(snap))
-        val hit = resolver.resolve(Selector(label = "Education"))
-        assertEquals("control", hit?.ref, "the actionable match is the one a tap means")
-
-        // Two ACTIONABLE matches stay a refusal — that is the case the rule is for.
-        val twoControls = snapshot(
-            Node(
-                ref = "a", parentRef = "root", kind = NodeKind.domNode, typeName = "DOMElement",
-                role = "button", text = "Delete", frame = Rect(60.0, 380.0, 300.0, 100.0),
-                isInteractive = true,
-            ),
-            Node(
-                ref = "b", parentRef = "root", kind = NodeKind.domNode, typeName = "DOMElement",
-                role = "button", text = "Delete", frame = Rect(60.0, 900.0, 300.0, 100.0),
-                isInteractive = true,
-            ),
-        )
-        assertFailsWith<AmbiguousLabelException> {
-            SelectorResolver(twoControls, SemanticTree.build(twoControls)).resolve(Selector(label = "Delete"))
-        }
     }
 
     @Test
