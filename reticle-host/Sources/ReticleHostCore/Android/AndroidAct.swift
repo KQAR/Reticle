@@ -10,18 +10,11 @@ import ReticleProtocol
 /// dispatches (`input`, `hideKeyboard`); every decision is made here, with the same
 /// shared code iOS uses: resolution and the settle confirm (`ActTap`), the tap's
 /// evidence, `--verify` (`ActVerify`), the trace package (`ActionTraceWriter`). The
-/// envelope — verify, trace, the Toast Queue watch — wraps EVERY gesture, including
-/// `type`, the one the helper still runs itself, which is sent its `act` without any
-/// envelope key.
+/// envelope — verify, trace, the Toast Queue watch — wraps EVERY gesture.
 extension AndroidBackend {
-    /// Gestures whose body runs here.
-    static let hostGestures: Set<String> = [
-        "tap", "swipe", "drag", "scroll-to", "scrollTo", "wheel", "hide-keyboard", "hideKeyboard",
+    static let gestures: Set<String> = [
+        "tap", "swipe", "drag", "scroll-to", "scrollTo", "wheel", "type", "hide-keyboard", "hideKeyboard",
     ]
-    /// Gestures whose body still runs in the helper's `act`.
-    static let helperGestures: Set<String> = ["type"]
-    /// Request keys that belong to the envelope, never forwarded to the helper.
-    static let envelopeKeys = ["verify", "verifyTimeoutMs", "traceOutput", "traceAuto", "traceDelayMs", "noToastProbe"]
 
     func act(_ request: ActRequest) async throws -> ActOutcome {
         if request.gesture == "wait" { return ActOutcome(raw: try await wait(request)) }
@@ -37,7 +30,7 @@ extension AndroidBackend {
                     + "`act tap` with the same selector (`--css` included), which dispatches an actual touch."
             )
         }
-        guard Self.hostGestures.contains(gesture) || Self.helperGestures.contains(gesture) else {
+        guard Self.gestures.contains(gesture) else {
             throw HelperError("unknown act gesture '\(gesture)' (tap/swipe/drag/scroll-to/wheel/type/hide-keyboard/wait; "
                 + "activate is iOS-only)")
         }
@@ -89,15 +82,10 @@ extension AndroidBackend {
                 result = try await AndroidWheel(fetch: fetch, swipe: { from, to, durationMs in
                     try self.dispatchMove("swipe", from: from, to: to, durationMs: durationMs)
                 }).run(params)
-            case "hide-keyboard", "hideKeyboard":
-                result = try transport.call(.hideKeyboard, ["package": request.package])
+            case "type":
+                (result, target) = try await type(request, params, alias: alias, first: traceBefore?.snapshot, fetch: fetch)
             default:
-                var forward = params
-                for key in Self.envelopeKeys { forward.removeValue(forKey: key) }
-                if let (_, entry) = alias {
-                    forward["aliasEntry"] = try JSONSerialization.jsonObject(with: JSONEncoder().encode(entry))
-                }
-                result = try transport.call(.act, forward)
+                result = try transport.call(.hideKeyboard, ["package": request.package])
             }
         } catch {
             if let toastToken { _ = try? transport.call(.toastWatch, ["op": "stop", "token": toastToken]) }
@@ -138,35 +126,14 @@ extension AndroidBackend {
         _ params: [String: Any], alias: (String, Outline.Entry)?, first: Snapshot?, fetch: SnapshotFetch
     ) async throws -> ([String: Any], SelectorResolution.Resolved) {
         let rawPoint = params["point"] != nil
-        let resolve: (Snapshot) throws -> SelectorResolution.Resolved
-        if let (name, entry) = alias {
-            // The cache records where the node WAS; the live tree says where it is.
-            // The cached frame is the fallback when the node is gone.
-            resolve = { snapshot in
-                if let node = AliasMatch.live(snapshot, entry), let frame = node.frame {
-                    return .init(point: Point(x: frame.centerX, y: frame.centerY), source: "outline:\(name)->live", ref: node.ref)
-                }
-                return .init(point: Point(x: entry.frame.centerX, y: entry.frame.centerY),
-                             source: "outline:\(name) (cached frame)", ref: entry.ref)
-            }
-        } else {
-            resolve = { try ActTargeting.resolveTarget(params, snapshot: $0) }
-        }
+        let resolve = resolver(params, alias: alias)
         let snapshot: Snapshot
         do {
             if let first { snapshot = first } else { snapshot = try await fetch() }
         } catch {
             // A selector needs the tree; a typed coordinate or a cached alias frame
             // does not, so those still go out — with no evidence but the admission.
-            guard rawPoint || alias != nil else { throw error }
-            let blind: SelectorResolution.Resolved
-            if let (name, entry) = alias {
-                blind = .init(point: Point(x: entry.frame.centerX, y: entry.frame.centerY),
-                              source: "outline:\(name) (cached frame)", ref: entry.ref)
-            } else {
-                let (x, y) = try Self.parseXY(params["point"] as? String, "tap needs a point")
-                blind = .init(point: Point(x: Double(x), y: Double(y)), source: "point", ref: nil)
-            }
+            guard let blind = try blindTarget(params, alias: alias) else { throw error }
             var result = try dispatchTap(blind.point)
             result["source"] = blind.source
             if let ref = blind.ref { result["ref"] = ref }
@@ -192,6 +159,74 @@ extension AndroidBackend {
             result["landed"] = landed
         }
         return (result, aim.target)
+    }
+
+    /// Where a tap or a `type` is aimed in a given capture.
+    private func resolver(
+        _ params: [String: Any], alias: (String, Outline.Entry)?
+    ) -> (Snapshot) throws -> SelectorResolution.Resolved {
+        guard let (name, entry) = alias else { return { try ActTargeting.resolveTarget(params, snapshot: $0) } }
+        // The cache records where the node WAS; the live tree says where it is.
+        // The cached frame is the fallback when the node is gone.
+        return { snapshot in
+            if let node = AliasMatch.live(snapshot, entry), let frame = node.frame {
+                return .init(point: Point(x: frame.centerX, y: frame.centerY), source: "outline:\(name)->live", ref: node.ref)
+            }
+            return Self.cachedTarget(name, entry)
+        }
+    }
+
+    private static func cachedTarget(_ name: String, _ entry: Outline.Entry) -> SelectorResolution.Resolved {
+        .init(point: Point(x: entry.frame.centerX, y: entry.frame.centerY),
+              source: "outline:\(name) (cached frame)", ref: entry.ref)
+    }
+
+    /// The target that needs no tree — a cached alias frame or a typed coordinate —
+    /// or nil for a selector, which does.
+    private func blindTarget(
+        _ params: [String: Any], alias: (String, Outline.Entry)?
+    ) throws -> SelectorResolution.Resolved? {
+        if let (name, entry) = alias { return Self.cachedTarget(name, entry) }
+        guard let point = params["point"] as? String else { return nil }
+        let (x, y) = try Self.parseXY(point, "")
+        return .init(point: Point(x: Double(x), y: Double(y)), source: "point", ref: nil)
+    }
+
+    private func type(
+        _ request: ActRequest, _ params: [String: Any], alias: (String, Outline.Entry)?, first: Snapshot?,
+        fetch: @escaping SnapshotFetch
+    ) async throws -> ([String: Any], SelectorResolution.Resolved?) {
+        let transport = self.transport, package = request.package
+        let typing = AndroidTypeText(
+            fetch: fetch,
+            input: { call in
+                let r = try transport.call(.input, call)
+                if r["ok"] as? Bool != false { return nil }
+                return r["stderr"] as? String ?? "no focused input?"
+            },
+            setClipboard: { try transport.call(.setClipboard, ["package": package, "text": $0]) },
+            editorAction: { try transport.call(.editorAction, ["package": package]) }
+        )
+        let resolve: (Snapshot?) async throws -> SelectorResolution.Resolved = { first in
+            let snapshot: Snapshot
+            do {
+                if let first { snapshot = first } else { snapshot = try await fetch() }
+            } catch {
+                guard let blind = try self.blindTarget(params, alias: alias) else { throw error }
+                return blind
+            }
+            return try self.resolver(params, alias: alias)(snapshot)
+        }
+        return try await typing.run(
+            params, first: first, resolve: request.selector.isEmpty ? nil : resolve,
+            // Without the reach check: a field the keyboard's relayout clipped is still that field.
+            reref: { snapshot in
+                if let (_, entry) = alias { return AliasMatch.live(snapshot, entry)?.ref }
+                return ((try? SelectorResolution.resolve(
+                    snapshot: snapshot, semantic: SemanticTree.build(from: snapshot), selector: ActParams.selector(params)
+                )) ?? nil)?.ref
+            }
+        )
     }
 
     private func dispatchTap(_ point: Point) throws -> [String: Any] {

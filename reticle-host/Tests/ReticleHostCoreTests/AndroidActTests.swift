@@ -5,7 +5,7 @@ import Testing
 @testable import ReticleHostShared
 
 /// Android `act` orchestrated in the host: the helper only captures (`snapshot`)
-/// and dispatches (`input`, `hideKeyboard`, `toastWatch`), and every decision —
+/// and dispatches (`input`, `hideKeyboard`, `toastWatch`, …), and every decision —
 /// resolution, the settle confirm, the tap's evidence, verify, the trace — is
 /// made here. Driven through `AndroidBackend` over a fake transport, so the RPC
 /// sequence itself is asserted.
@@ -163,18 +163,20 @@ struct AndroidActTests {
         #expect(out.raw["via"] as? String == "agent imm")
     }
 
-    @Test func aHelperGestureIsSentWithoutTheEnvelope() async throws {
+    @Test func typeIsWrappedInTheSameEnvelope() async throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("reticle-trace-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
-        let (out, t) = try await act("type", HostSelector(testId: "pay")) {
+        // The target already holds focus: with nothing focused, `type` refuses.
+        let transport = SnapshotTransport(Self.screen.replacingOccurrences(
+            of: #""testId":"pay","#, with: #""testId":"pay","isFocused":true,"#))
+        let (out, t) = try await act("type", HostSelector(testId: "pay"), transport: transport) {
             $0.text = "hi"; $0.verify = "#pay"; $0.verifyTimeoutMs = 0; $0.traceOutput = dir.path
         }
-        let sent = try #require(t.params("act").first)
-        #expect(sent["text"] as? String == "hi" && sent["testId"] as? String == "pay")
-        for key in AndroidBackend.envelopeKeys { #expect(sent[key] == nil, "\(key) is the host's") }
-        // …and the host wrapped it in that envelope itself.
+        #expect(t.params("input").compactMap { $0["kind"] as? String } == ["tap", "text"])
+        #expect(!t.methods.contains("act"))
         #expect(out.verify != nil)
         #expect(out.trace?["manifest"] as? String == "trace.json")
+        #expect((try Self.manifest(out)["target"] as? [String: Any])?["ref"] as? String == "b1")
     }
 
     @Test func aToastSeenDuringTheActionIsOnTheResultAndInTheTrace() async throws {
