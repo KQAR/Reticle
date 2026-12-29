@@ -198,9 +198,9 @@ internal object SelectorDiagnostics {
 
     private fun nodeFor(snapshot: Snapshot, selector: Selector): Node? = when {
         selector.ref != null -> snapshot.nodes[selector.ref]
-        selector.testId != null -> snapshot.nodes.values.firstOrNull { it.testId == selector.testId }
-        selector.resourceId != null -> snapshot.nodes.values.firstOrNull { it.resourceId == selector.resourceId }
-        selector.cssSelector != null -> snapshot.nodes.values.firstOrNull { it.domCssSelector() == selector.cssSelector }
+        selector.testId != null -> snapshot.firstNode { it.testId == selector.testId }
+        selector.resourceId != null -> snapshot.firstNode { it.resourceId == selector.resourceId }
+        selector.cssSelector != null -> snapshot.firstNode { it.domCssSelector() == selector.cssSelector }
         else -> null
     }
 

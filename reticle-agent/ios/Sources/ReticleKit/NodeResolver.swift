@@ -18,8 +18,8 @@ enum NodeResolver {
         _ selector: ReticleProtocol.Selector, snapshot: Snapshot, axIndex: [String: NSObject]
     ) -> (String, NSObject)? {
         if let testId = selector.testId {
-            for (ref, node) in snapshot.nodes where node.testId == testId && node.kind == .axElement {
-                if let element = axIndex[ref] { return (ref, element) }
+            for node in snapshot.ranked(where: { $0.testId == testId && $0.kind == .axElement }) {
+                if let element = axIndex[node.ref] { return (node.ref, element) }
             }
         }
         if let ref = selector.ref, let element = axIndex[ref] { return (ref, element) }
@@ -30,8 +30,8 @@ enum NodeResolver {
         _ selector: ReticleProtocol.Selector, snapshot: Snapshot, index: [String: UIView]
     ) -> (String, UIView)? {
         if let testId = selector.testId {
-            for (ref, node) in snapshot.nodes where node.testId == testId {
-                if let v = index[ref] { return (ref, v) }
+            for node in snapshot.ranked(where: { $0.testId == testId }) {
+                if let v = index[node.ref] { return (node.ref, v) }
             }
         }
         if let ref = selector.ref, let v = index[ref] { return (ref, v) }

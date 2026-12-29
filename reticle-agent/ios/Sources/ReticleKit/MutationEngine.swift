@@ -46,13 +46,13 @@ struct MutationEngine {
 
     private func resolve(_ selector: ReticleProtocol.Selector, snapshot: Snapshot, index: [String: UIView]) -> (String, UIView)? {
         if let testId = selector.testId {
-            for (ref, node) in snapshot.nodes where node.testId == testId {
-                if let view = index[ref] { return (ref, view) }
+            for node in snapshot.ranked(where: { $0.testId == testId }) {
+                if let view = index[node.ref] { return (node.ref, view) }
             }
         }
         if let resourceId = selector.resourceId {
-            for (ref, node) in snapshot.nodes where node.resourceId == resourceId {
-                if let view = index[ref] { return (ref, view) }
+            for node in snapshot.ranked(where: { $0.resourceId == resourceId }) {
+                if let view = index[node.ref] { return (node.ref, view) }
             }
         }
         if let ref = selector.ref, let view = index[ref] {

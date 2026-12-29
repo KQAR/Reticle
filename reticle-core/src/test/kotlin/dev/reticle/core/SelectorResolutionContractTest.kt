@@ -118,7 +118,7 @@ class SelectorResolutionContractTest {
         for (candidate in listOf(snapshot, reversed)) {
             val resolved = SelectorResolver(candidate, SemanticTree.build(candidate))
                 .resolve(Selector(testId = "dup.button"))
-            assertEquals("n2", resolved?.ref, "duplicate testId must resolve to the first in document order")
+            assertEquals("n7", resolved?.ref, "a duplicate testId must always resolve in the topmost window")
         }
     }
 

@@ -1040,9 +1040,14 @@ semantic match exists":
 3. View-tree frame by the **same** precedence, for a node the semantic projection
    dropped
 
-Every first-match lookup walks the tree in **document order** (DFS from the root,
-then any orphan ref in sorted order), so an app that repeats a `testId` resolves
-to the same node on both platforms and across runs.
+An app repeats a `testId`, `resourceId` or CSS selector whenever one screen covers
+another that has the same control. Such a selector resolves to a node that can be
+aimed at (visible, with a frame) if any can, then to the **highest-stacked window**
+that has a match, then to the first in document order (DFS from the root, then any
+orphan ref in sorted order). Document order alone picked the covered window, and the
+tap landed on whatever the top window had at that point. `ui node`, `--verify` and
+the in-app agent's `activate` / `mutate` use the same ranking
+(`Snapshot.ranked(where:)`, Kotlin `Snapshot.firstNode`).
 
 A `--region` that matches nothing is an **error**, never a fall-through to the
 whole node: on an agreement row the node's centre toggles the checkbox instead of

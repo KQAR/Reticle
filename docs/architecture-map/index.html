@@ -1041,7 +1041,7 @@ tailwind.config = {
         },
         {
           "title": "2 — the semantic tree",
-          "detail": "testId → resourceId → cssSelector → ref → label, walked in document order (DFS from the root, then orphan refs sorted) so an app that repeats a testId resolves to the same node on both platforms and across runs.",
+          "detail": "testId → resourceId → cssSelector → ref → label, an id repeated by several windows resolves to a visible match in the topmost window that has one, then in document order, the same on both platforms and across runs.",
           "nodes": [
             "proto-core",
             "proto-swift"

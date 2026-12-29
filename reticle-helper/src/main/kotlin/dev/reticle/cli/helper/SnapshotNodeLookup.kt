@@ -16,8 +16,8 @@ internal fun findNode(snapshot: Snapshot, params: JsonObject): Node? {
     val ref = params.str("ref")
     val label = params.str("label")
     return when {
-        testId != null -> snapshot.nodes.values.firstOrNull { it.testId == testId }
-        resourceId != null -> snapshot.nodes.values.firstOrNull { it.resourceId == resourceId }
+        testId != null -> snapshot.firstNode { it.testId == testId }
+        resourceId != null -> snapshot.firstNode { it.resourceId == resourceId }
         // Through the shared matcher, not a second exact comparison of its own:
         // this used to be an independent copy of the rule and had already drifted
         // from what `--css` is documented to accept.

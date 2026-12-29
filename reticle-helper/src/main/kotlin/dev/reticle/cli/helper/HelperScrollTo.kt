@@ -164,8 +164,8 @@ internal object HelperScrollTo {
     /** The same container in a fresh snapshot; refs are minted per capture. */
     private fun containerLike(snapshot: Snapshot, container: Node?): Node? {
         val wanted = container ?: return null
-        wanted.testId?.let { id -> snapshot.nodes.values.firstOrNull { it.testId == id }?.let { return it } }
-        wanted.resourceId?.let { id -> snapshot.nodes.values.firstOrNull { it.resourceId == id }?.let { return it } }
+        wanted.testId?.let { id -> snapshot.firstNode { it.testId == id }?.let { return it } }
+        wanted.resourceId?.let { id -> snapshot.firstNode { it.resourceId == id }?.let { return it } }
         return containerFor(snapshot, buildJsonObject { })
     }
 
@@ -241,7 +241,7 @@ internal object HelperScrollTo {
      */
     private fun containerFor(snapshot: Snapshot, params: JsonObject): Node? {
         params.str("container")?.let { wanted ->
-            return snapshot.nodes.values.firstOrNull {
+            return snapshot.firstNode {
                 (it.testId == wanted || it.resourceId == wanted || it.ref == wanted)
             } ?: throw CliError("scroll-to: no node matched --container '$wanted'")
         }
