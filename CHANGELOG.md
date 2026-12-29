@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **Android: a page with an iframe that cannot answer no longer costs 0.6 s per
+  capture.** Every capture waited out the full reply budget for a frame loaded before
+  the probe was registered. The first capture still does; later ones give a frame that
+  did not answer 100 ms, until a document loads or the frame answers after all.
 - **`act --json` and `act batch` leave the same record as a plain `act`.** An action
   run with `--json` was never published to a running `reticle serve`, so the panel's
   timeline missed it, and `act batch` recorded nothing at all without

@@ -112,7 +112,7 @@ struct HelperDaemonTests {
         let server = makeServer(backend: backend, socketPath: path, idleTimeout: 0.2)
         try server.start()
 
-        waitUntil(timeout: 3) { server.isStopped }
+        waitUntil(timeout: 3) { server.isStopped && !FileManager.default.fileExists(atPath: path) }
         #expect(server.isStopped)
         #expect(!FileManager.default.fileExists(atPath: path))
     }
