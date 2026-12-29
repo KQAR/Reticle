@@ -129,6 +129,8 @@ public final class ReticleHttpServer: Sendable {
 
     private func buildRouter() -> Router<BasicRequestContext> {
         let router = Router()
+        // First: a middleware only covers the routes registered after it.
+        router.add(middleware: LocalCallersOnly())
         ReticleSessionRoutes(store: store, traceIngest: traceIngest, port: { [weak self] in self?.port ?? 0 }).register(on: router)
         ReticleRuleRoutes(ruleStore: ruleStore).register(on: router)
         ReticleFlowRoutes(

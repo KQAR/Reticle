@@ -211,6 +211,34 @@ struct EventBusTests {
         #expect(response.status == 404)
     }
 
+    @Test func onlyThisMacsToolsAndThePanelAreCallers() async {
+        #expect(foreignCaller(authority: "127.0.0.1:9876", origin: nil) == nil)
+        #expect(foreignCaller(authority: "localhost:9876", origin: "http://localhost:9876") == nil)
+        #expect(foreignCaller(authority: "[::1]:9876", origin: "http://[::1]:9876") == nil)
+        // A forwarded port: the panel still talks to the address it was loaded from.
+        #expect(foreignCaller(authority: "localhost:80", origin: "http://localhost:80") == nil)
+
+        #expect(foreignCaller(authority: "evil.example:9876", origin: nil) != nil)
+        #expect(foreignCaller(authority: "127.0.0.1.evil.example", origin: nil) != nil)
+        #expect(foreignCaller(authority: "127.0.0.1:9876", origin: "https://evil.example") != nil)
+        #expect(foreignCaller(authority: "127.0.0.1:9876", origin: "http://127.0.0.1:3000") != nil)
+        #expect(foreignCaller(authority: "127.0.0.1:9876", origin: "null") != nil)
+    }
+
+    @Test func httpServerRefusesAWebPagesRequest() async throws {
+        let store = try EventStore(session: "test", rootDirectory: try temporaryDirectory(), limit: 10)
+        let server = try ReticleHttpServer(store: store, port: 0)
+        try await server.start()
+        defer { server.stop() }
+
+        for (origin, expected) in [("https://evil.example", 403), ("http://127.0.0.1:\(server.port)", 200)] {
+            var request = URLRequest(url: URL(string: "http://127.0.0.1:\(server.port)/sessions/current/events")!)
+            request.setValue(origin, forHTTPHeaderField: "Origin")
+            let (_, response) = try await URLSession.shared.data(for: request)
+            #expect((response as? HTTPURLResponse)?.statusCode == expected, "Origin \(origin)")
+        }
+    }
+
     @Test func httpServerServesReadOnlyPanel() async throws {
         let root = try temporaryDirectory()
         let store = try EventStore(session: "test", rootDirectory: root, limit: 10)

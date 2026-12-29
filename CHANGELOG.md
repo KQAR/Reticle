@@ -15,6 +15,12 @@
 - **An unknown key in a batch step is an error**, found before the first step runs. It
   used to be ignored, so a misspelled `verify` or `strict` ran the flow without its
   check. A batch file that carried extra keys now fails until they are removed.
+- **`reticle serve` refuses requests that come from a web page.** It listened on
+  127.0.0.1 only, but took any request that arrived there, including one sent by a
+  page open in the browser. A request whose `Host` is not `127.0.0.1` or `localhost`,
+  or whose `Origin` is not the panel itself, now gets 403. The CLI, curl and the
+  panel are unaffected; a panel opened under another host name (a reverse proxy) is
+  refused.
 
 ## 0.25.0 - 2026-12-25
 
