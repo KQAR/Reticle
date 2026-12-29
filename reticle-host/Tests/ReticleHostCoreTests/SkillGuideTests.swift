@@ -35,6 +35,13 @@ struct SkillGuideTests {
         #expect(Set(ReticleSkill.topics.keys).subtracting(named).isEmpty, "topics no row points at: \(Set(ReticleSkill.topics.keys).subtracting(named))")
     }
 
+    /// An agent reads all of SKILL.md before it does anything. It was cut to size
+    /// once and grew back past where it started, one paragraph per feature: put a new
+    /// one in a topic, and leave the guide a line that says when to open it.
+    @Test func theGuideStaysShort() {
+        #expect(ReticleSkill.guide.utf8.count <= 48_000)
+    }
+
     @Test func theStubCarriesTheGuidesNameAndDescription() {
         let stub = ReticleSkill.stub
         #expect(stub.hasPrefix("---\nname: reticle\ndescription:"))

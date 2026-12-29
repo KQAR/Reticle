@@ -21,6 +21,11 @@
   or whose `Origin` is not the panel itself, now gets 403. The CLI, curl and the
   panel are unaffected; a panel opened under another host name (a reverse proxy) is
   refused.
+- **`reticle skill show` is about a third shorter.** The guide had grown back past the
+  size it was once cut from. Wheel pickers, long lists, form markers, `type`'s
+  read-back, real-device iOS actions and injection failures moved to topics
+  (`wheels`, `long-lists`, `forms`, `keyboard`, `ios-device-actions`, `app-inject`);
+  the guide keeps the rule and says when to open each. A test now caps its size.
 
 ## 0.25.0 - 2026-12-25
 

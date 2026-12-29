@@ -85,3 +85,21 @@ Do not present root/system CA installation or runtime trust-manager patching as
 the default Reticle workflow. Those are environment-specific escape hatches.
 The normal path is: debug build trusts user CA, user installs/confirms the
 Reticle CA, then Reticle runs `--proxy-mitm --proxy-ssl-hosts <host>`.
+
+## Routing commands through the daemon
+
+When a `reticle serve` session is already running you can instead route
+commands through its helper broker explicitly:
+
+```bash
+reticle serve --session <name> --helper-broker
+RETICLE_USE_DAEMON=1 reticle status --package <pkg>
+reticle act tap --use-daemon --package <pkg> --test-id checkout.payButton
+```
+
+`--use-daemon` requires a live daemon started with `--helper-broker`.
+
+When `serve` is running, open `/panel` to review action traces, network traffic,
+and runtime advisories in one timeline. Action cards include copyable selector
+and target chips; prefer those chips for quick follow-up commands, but refresh
+with `ui outline --live` after navigation or a runtime advisory.
