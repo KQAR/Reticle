@@ -95,6 +95,20 @@ class JdwpClientTest {
     }
 
     @Test
+    fun aHandshakeThatIsNeverAnsweredTimesOut() {
+        // Accepts, reads, says nothing: what a channel another debugger holds can do.
+        val port = serve { input, _ -> input.readFully(ByteArray(handshake.size)); Thread.sleep(60_000) }
+        System.setProperty("reticle.jdwp.handshakeTimeoutMs", "300")
+        try {
+            assertFailsWith<java.net.SocketTimeoutException> {
+                JdwpClient(Socket("127.0.0.1", port)).use { it.handshake() }
+            }
+        } finally {
+            System.clearProperty("reticle.jdwp.handshakeTimeoutMs")
+        }
+    }
+
+    @Test
     fun negotiateIdSizesParsesTheReply() {
         // After the handshake the client sends VirtualMachine.IDSizes (set 1, cmd 7);
         // we reply with the five sizes and confirm the client consumed exactly that
