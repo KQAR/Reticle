@@ -28,6 +28,7 @@ jobs:
       # the runner image bumps 26.x on its own schedule and a hard-coded path
       # breaks the release every time it does.
       - name: Select Xcode 26 (Swift 6.2)
+        id: xcode
         run: |
           set -euo pipefail
           xc="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
@@ -35,6 +36,7 @@ jobs:
           echo "selecting $xc"
           sudo xcode-select -s "$xc"
           swift --version
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"  # cache keys; see ci.yml
 
       - name: Set up GraalVM (JDK 21, native-image)
         uses: graalvm/setup-graalvm@v1
@@ -53,9 +55,17 @@ jobs:
         uses: actions/cache@v4
         with:
           path: reticle-host/.build
-          key: swiftpm-${{ runner.os }}-xcode16.4-${{ hashFiles('reticle-host/Package.resolved') }}
+          key: swiftpm-${{ steps.xcode.outputs.image }}-${{ hashFiles('reticle-host/Package.resolved') }}
           restore-keys: |
-            swiftpm-${{ runner.os }}-xcode16.4-
+            swiftpm-${{ steps.xcode.outputs.image }}-
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            reticle-device/target
+          key: cargo-${{ steps.xcode.outputs.image }}-${{ hashFiles('reticle-device/Cargo.lock') }}
 
       # Gate the release on the same checks CI runs on main: nothing forces a
       # tag to sit on a green commit, and an unvalidated tag previously
