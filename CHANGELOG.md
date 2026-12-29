@@ -1,7 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.26.0 - 2026-12-29
 
+Selectors aim at the screen on top, every action leaves a record, and the local
+service refuses web pages.
+
+Numbered a MINOR: two things that used to pass now fail. An unknown key in an
+`act batch` step is an error, and `reticle serve` answers 403 to a request that
+comes from a web page or under another host name.
+
+Checked by unit tests and, for `reticle serve`, by a local end-to-end run. Nothing
+in this release was run on a phone, an emulator or a simulator.
+
+- **An id repeated on two stacked screens now means the one on top.** When a dialog
+  or a pushed screen covered another with the same `--test-id`, `--resource-id` or
+  `--css` target, `act` aimed at the covered control, and the tap landed on whatever
+  the top window had at that point; `act wait` reported the covered control as
+  `resolved`. A selector now prefers a visible match in the topmost window that has
+  one, as `--label` already did. `ui node`, `--verify`, `scroll-to --container`, and
+  iOS `activate` and `mutate` follow the same rule. A script that relied on reaching
+  the covered control should name it by `--ref`.
 - **Android: a page with an iframe that cannot answer no longer costs 0.6 s per
   capture.** Every capture waited out the full reply budget for a frame loaded before
   the probe was registered. The first capture still does; later ones give a frame that
@@ -26,14 +44,6 @@
   read-back, real-device iOS actions and injection failures moved to topics
   (`wheels`, `long-lists`, `forms`, `keyboard`, `ios-device-actions`, `app-inject`);
   the guide keeps the rule and says when to open each. A test now caps its size.
-- **An id repeated on two stacked screens now means the one on top.** When a dialog
-  or a pushed screen covered another with the same `--test-id`, `--resource-id` or
-  `--css` target, `act` aimed at the covered control, and the tap landed on whatever
-  the top window had at that point; `act wait` reported the covered control as
-  `resolved`. A selector now prefers a visible match in the topmost window that has
-  one, as `--label` already did. `ui node`, `--verify`, `scroll-to --container`, and
-  iOS `activate` and `mutate` follow the same rule. A script that relied on reaching
-  the covered control should name it by `--ref`.
 
 ## 0.25.0 - 2026-12-25
 
