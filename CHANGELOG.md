@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 0.27.0 - 2026-12-29
+
+Every Android gesture is now decided in the Swift host, by the same code that drives
+iOS. The Kotlin helper only captures the screen and sends input.
+
+Numbered a MINOR: the helper's `act` RPC method and three `reticle-core` classes are
+gone. The `reticle` commands and their flags all still work.
+
+Checked by unit tests and by the full Android end-to-end script on an Android 16
+emulator (with the JVM build of the helper, not the native one that ships). Not run on
+a physical phone or on iOS.
 
 - **Android `act type` runs in the host too** (#326), so the helper no longer decides
   anything about a gesture. What it checks and reports is unchanged, with three
