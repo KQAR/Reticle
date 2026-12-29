@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **Android: a page with an iframe that cannot answer no longer costs 0.6 s per
+  capture.** Every capture waited out the full reply budget for a frame loaded before
+  the probe was registered. The first capture still does; later ones give a frame that
+  did not answer 100 ms, until a document loads or the frame answers after all.
+
 ## 0.25.0 - 2026-12-25
 
 The iOS system channel can swipe, drag and press the hardware buttons.
