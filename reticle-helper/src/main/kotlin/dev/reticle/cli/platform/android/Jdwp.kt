@@ -50,7 +50,17 @@ class JdwpClient(private val socket: Socket) : Closeable {
         output.write(HANDSHAKE)
         output.flush()
         val echo = ByteArray(HANDSHAKE.size)
-        input.readFully(echo)
+        // Bounded: a peer that accepts and then says nothing blocked this read for good,
+        // since [Injector] checks its retry budget only between attempts. Seen once in a
+        // unit test, for 10 minutes. A channel another debugger holds is NOT that case:
+        // it answers with an EOF (measured, Android 16). SocketTimeoutException is an
+        // IOException, like the EOF the injector already retries.
+        socket.soTimeout = HANDSHAKE_TIMEOUT_MS
+        try {
+            input.readFully(echo)
+        } finally {
+            socket.soTimeout = 0
+        }
         require(echo.contentEquals(HANDSHAKE)) { "JDWP handshake failed (got ${String(echo)})" }
     }
 
@@ -513,25 +523,28 @@ class JdwpClient(private val socket: Socket) : Closeable {
 
     private fun nextEventPacketOrNull(timeoutMillis: Int): Packet? {
         pendingEvents.removeFirstOrNull()?.let { return it }
-        // Apply the timeout ONLY to the first byte. If nothing arrives, no bytes
-        // were consumed and the stream stays aligned. Once a byte is in hand we
-        // are committed to a full packet, so read the remainder in blocking mode
-        // — a timeout partway through readPacket() would abandon consumed bytes
-        // and desync every subsequent packet.
+        // Apply the SHORT timeout only to the first byte. If nothing arrives, no
+        // bytes were consumed and the stream stays aligned. Once a byte is in hand we
+        // are committed to a full packet, so the remainder gets the reply timeout: a
+        // VM that stops mid-packet has desynced the stream, and that error is terminal.
         socket.soTimeout = timeoutMillis
         val firstByte = try {
             input.readUnsignedByte()
         } catch (_: java.net.SocketTimeoutException) {
+            socket.soTimeout = 0
             return null
+        }
+        socket.soTimeout = REPLY_TIMEOUT_MS
+        try {
+            val length = (firstByte shl 24) or
+                (input.readUnsignedByte() shl 16) or
+                (input.readUnsignedByte() shl 8) or
+                input.readUnsignedByte()
+            val packet = readPacketBody(length)
+            return if (packet.isReply) null else packet
         } finally {
             socket.soTimeout = 0
         }
-        val length = (firstByte shl 24) or
-            (input.readUnsignedByte() shl 16) or
-            (input.readUnsignedByte() shl 8) or
-            input.readUnsignedByte()
-        val packet = readPacketBody(length)
-        return if (packet.isReply) null else packet
     }
 
     private fun readPacket(): Packet = readPacketBody(input.readInt())
@@ -618,6 +631,13 @@ class JdwpClient(private val socket: Socket) : Closeable {
     companion object {
         private val DEBUG = System.getenv("RETICLE_JDWP_DEBUG") == "1"
         private val HANDSHAKE = "JDWP-Handshake".toByteArray(Charsets.US_ASCII)
+
+        /**
+         * How long one handshake may stay silent. A VM that is going to answer does so
+         * at once; this leaves room for several attempts inside [Injector]'s 20s budget.
+         */
+        private val HANDSHAKE_TIMEOUT_MS: Int
+            get() = System.getProperty("reticle.jdwp.handshakeTimeoutMs")?.toIntOrNull() ?: 5_000
 
         /**
          * How long [command] waits for its reply before declaring the connection

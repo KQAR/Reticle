@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **`app inject` no longer hangs on a debug channel that never answers.** The JDWP
+  handshake had no read timeout, so one that connected and then stayed silent blocked
+  the helper for good instead of using up its 20 s retry budget. Each attempt now gives
+  up after 5 s and retries. An event packet that stops halfway is bounded too.
+
 ## 0.27.0 - 2026-12-29
 
 Every Android gesture is now decided in the Swift host, by the same code that drives
