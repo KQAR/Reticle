@@ -10,6 +10,9 @@
   "timed out waiting for a JDWP event", because the swipe that wakes its main thread
   does not reach a sleeping screen, nor an app that has just gone to the background. A
   read-only `dumpsys activity` request is now sent as well.
+- **`app inject` takes about a second on an idle app with the screen on, not 31.** It
+  waited for its own swipe to be handled by the thread it had just suspended, until
+  Android gave up after 30 s and reported the app as not responding.
 
 ## 0.27.0 - 2026-12-29
 
