@@ -2,6 +2,30 @@
 
 ## Unreleased
 
+- **Android: a page with an iframe that cannot answer no longer costs 0.6 s per
+  capture.** Every capture waited out the full reply budget for a frame loaded before
+  the probe was registered. The first capture still does; later ones give a frame that
+  did not answer 100 ms, until a document loads or the frame answers after all.
+- **`act --json` and `act batch` leave the same record as a plain `act`.** An action
+  run with `--json` was never published to a running `reticle serve`, so the panel's
+  timeline missed it, and `act batch` recorded nothing at all without
+  `--trace-output`. Both now record and publish like any other action.
+- **A failed `act batch --json` says which step failed and what already ran**, in
+  `data` (`failedStep`, `count`, `steps`) next to `error`.
+- **An unknown key in a batch step is an error**, found before the first step runs. It
+  used to be ignored, so a misspelled `verify` or `strict` ran the flow without its
+  check. A batch file that carried extra keys now fails until they are removed.
+- **`reticle serve` refuses requests that come from a web page.** It listened on
+  127.0.0.1 only, but took any request that arrived there, including one sent by a
+  page open in the browser. A request whose `Host` is not `127.0.0.1` or `localhost`,
+  or whose `Origin` is not the panel itself, now gets 403. The CLI, curl and the
+  panel are unaffected; a panel opened under another host name (a reverse proxy) is
+  refused.
+- **`reticle skill show` is about a third shorter.** The guide had grown back past the
+  size it was once cut from. Wheel pickers, long lists, form markers, `type`'s
+  read-back, real-device iOS actions and injection failures moved to topics
+  (`wheels`, `long-lists`, `forms`, `keyboard`, `ios-device-actions`, `app-inject`);
+  the guide keeps the rule and says when to open each. A test now caps its size.
 - **An id repeated on two stacked screens now means the one on top.** When a dialog
   or a pushed screen covered another with the same `--test-id`, `--resource-id` or
   `--css` target, `act` aimed at the covered control, and the tap landed on whatever

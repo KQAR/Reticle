@@ -15,13 +15,7 @@ public enum JsonEnvelope {
     }
 
     public static func error(_ error: Error, to handle: FileHandle = .standardOutput) {
-        let message: String
-        if let helper = error as? HelperError {
-            message = helper.message
-        } else {
-            message = String(describing: error)
-        }
-        try? write(["ok": false, "error": message], to: handle)
+        try? write(errorObject(error), to: handle)
     }
 
     public static func encodeSuccess(_ data: Any = [:]) throws -> Data {
@@ -29,8 +23,15 @@ public enum JsonEnvelope {
     }
 
     public static func encodeError(_ error: Error) throws -> Data {
-        let message = (error as? HelperError)?.message ?? String(describing: error)
-        return try encode(["ok": false, "error": message])
+        try encode(errorObject(error))
+    }
+
+    private static func errorObject(_ error: Error) -> [String: Any] {
+        var object: [String: Any] = [
+            "ok": false, "error": (error as? HelperError)?.message ?? String(describing: error),
+        ]
+        if let data = (error as? JsonErrorData)?.jsonErrorData { object["data"] = jsonSafe(data) }
+        return object
     }
 
     private static func write(_ object: Any, to handle: FileHandle) throws {
@@ -78,4 +79,9 @@ public enum JsonEnvelope {
             return String(describing: value)
         }
     }
+}
+
+/// An error that still has results to hand over: printed as `data` beside `error`.
+protocol JsonErrorData {
+    var jsonErrorData: [String: Any] { get }
 }

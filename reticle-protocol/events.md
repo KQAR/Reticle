@@ -49,7 +49,10 @@ Every line in `events.jsonl` is one JSON object:
 
 ## REST/SSE surface
 
-The skeleton serves these endpoints on `127.0.0.1`:
+The skeleton serves these endpoints on `127.0.0.1`. A request whose `Host` is not
+`127.0.0.1` / `localhost` / `[::1]` (any port), or whose `Origin` is present and is
+not that same address, is answered `403`: a web page open on the same Mac can send
+requests here, and is not a caller.
 
 | Method | Path | Purpose |
 | --- | --- | --- |

@@ -21,13 +21,18 @@ enum ReticleSkill {
     /// file under `SkillGuide/references/` is missing from it.
     static let topics: [String: [UInt8]] = [
         "action-traces": PackageResources.action_traces_md,
+        "app-inject": PackageResources.app_inject_md,
         "daemon-and-panel": PackageResources.daemon_and_panel_md,
         "flows-and-waiting": PackageResources.flows_and_waiting_md,
+        "forms": PackageResources.forms_md,
         "ios-agent-setup": PackageResources.ios_agent_setup_md,
+        "ios-device-actions": PackageResources.ios_device_actions_md,
         "ios-system-channel": PackageResources.ios_system_channel_md,
         "keyboard": PackageResources.keyboard_md,
+        "long-lists": PackageResources.long_lists_md,
         "network-rules": PackageResources.network_rules_md,
         "webview-dom-and-style": PackageResources.webview_dom_and_style_md,
+        "wheels": PackageResources.wheels_md,
     ]
 
     /// The guide's YAML frontmatter (between the two `---` lines) and its body.

@@ -62,3 +62,39 @@ func requestBodyData(_ request: Request) async throws -> Data {
     let body = try await request.collectBody(upTo: 2 * 1024 * 1024)
     return Data(body.readableBytesView)
 }
+
+/// Refuses requests a web page sent.
+///
+/// Binding to 127.0.0.1 keeps other machines out, not other origins: any page open
+/// in this Mac's browser can POST here without a CORS preflight, and a domain
+/// re-pointed at 127.0.0.1 can read the answers. That reaches the traffic rules, the
+/// captured flows and, with `--helper-broker`, taps on the device.
+struct LocalCallersOnly<Context: RequestContext>: RouterMiddleware {
+    func handle(
+        _ request: Request, context: Context,
+        next: @concurrent (Request, Context) async throws -> Response
+    ) async throws -> Response {
+        if let reason = foreignCaller(authority: request.head.authority, origin: request.headers[.origin]) {
+            throw HTTPError(.forbidden, message: reason)
+        }
+        return try await next(request, context)
+    }
+}
+
+/// Why this request did not come from this Mac's own tools or the panel, or nil.
+/// `authority` is the Host header. A browser always sends one and cannot forge it,
+/// so a re-pointed domain shows here under its own name; the port is free, for a
+/// panel reached through a port forward. The CLI and curl send no Origin; the
+/// panel's is the address it was loaded from.
+func foreignCaller(authority: String?, origin: String?) -> String? {
+    if let authority {
+        let name = authority.replacing(/:\d+$/, with: "").lowercased()
+        guard ["127.0.0.1", "localhost", "[::1]"].contains(name) else {
+            return "reticle serve answers only 127.0.0.1 and localhost, not Host '\(authority)'"
+        }
+    }
+    if let origin, origin.lowercased() != "http://\(authority ?? "")".lowercased() {
+        return "reticle serve does not take requests from web pages (Origin '\(origin)')"
+    }
+    return nil
+}
