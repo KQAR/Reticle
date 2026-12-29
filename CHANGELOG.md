@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **An id repeated on two stacked screens now means the one on top.** When a dialog
+  or a pushed screen covered another with the same `--test-id`, `--resource-id` or
+  `--css` target, `act` aimed at the covered control, and the tap landed on whatever
+  the top window had at that point; `act wait` reported the covered control as
+  `resolved`. A selector now prefers a visible match in the topmost window that has
+  one, as `--label` already did. `ui node`, `--verify`, `scroll-to --container`, and
+  iOS `activate` and `mutate` follow the same rule. A script that relied on reaching
+  the covered control should name it by `--ref`.
+
 ## 0.25.0 - 2026-12-25
 
 The iOS system channel can swipe, drag and press the hardware buttons.

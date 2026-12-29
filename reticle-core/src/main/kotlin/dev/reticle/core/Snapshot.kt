@@ -45,11 +45,10 @@ data class Snapshot(
      */
     /**
      * Every ref in **document order**: depth-first from the root, then any
-     * unreached ref in sorted order — the ordering [firstNode] resolves in, made
-     * available to whoever needs the whole list rather than the first match.
+     * unreached ref in sorted order.
      *
      * Anything that presents or derives from the tree walks this instead of
-     * `nodes.keys`, for the reason spelled out on [firstNode]: a map's order is a
+     * `nodes.keys`: a map's order is a
      * decoding detail, and on the Swift side a `Dictionary`'s is hash-seeded per
      * process. Two projections ordered by map iteration cannot be pinned by a
      * shared fixture even when both are otherwise correct.
@@ -69,20 +68,20 @@ data class Snapshot(
         return out
     }
 
+    /**
+     * The node a selector names. An app repeats an id whenever one screen covers
+     * another that has the same control, so: nodes that can be aimed at (visible,
+     * with a frame) before those that cannot, then the highest-stacked window, then
+     * document order. The twin of Swift's `Snapshot.ranked(where:)`, which says why.
+     */
     fun firstNode(match: (Node) -> Boolean): Node? {
-        val seen = HashSet<String>()
-        fun visit(ref: String): Node? {
-            if (!seen.add(ref)) return null
-            val node = nodes[ref] ?: return null
-            if (match(node)) return node
-            for (child in node.children) visit(child)?.let { return it }
-            return null
-        }
-        visit(rootRef)?.let { return it }
-        for (ref in nodes.keys.sorted()) {
-            if (ref !in seen) visit(ref)?.let { return it }
-        }
-        return null
+        val hits = refsInDocumentOrder().mapNotNull { nodes[it] }.filter(match)
+        if (hits.size < 2) return hits.firstOrNull()
+        val windows = windowRefs()
+        // minWith keeps the first of equals, which is document order.
+        return hits.minWith(
+            compareBy({ if (it.isVisible && it.frame != null) 0 else 1 }, { -windows.indexOf(windowRefOf(it.ref)) })
+        )
     }
 
     /**

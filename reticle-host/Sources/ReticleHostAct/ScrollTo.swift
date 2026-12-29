@@ -158,7 +158,7 @@ public struct ScrollTo {
     /// smaller of the two.
     static func scrollContainer(_ snapshot: Snapshot, _ params: [String: Any]) throws -> Node? {
         if let wanted = params["container"] as? String {
-            guard let node = snapshot.nodes.values.first(where: {
+            guard let node = snapshot.first(where: {
                 $0.testId == wanted || $0.resourceId == wanted || $0.ref == wanted
             }) else { throw HelperError("scroll-to: no node matched --container '\(wanted)'") }
             return node

@@ -91,28 +91,35 @@ public struct Snapshot: Codable, Sendable {
     public func node(_ ref: String) -> Node? { nodes[ref] }
     public func root() -> Node? { nodes[rootRef] }
 
-    /// First node satisfying `match` in **document order**: depth-first from the
-    /// root, then any unreached ref in sorted order (an orphan window captured out
-    /// of band stays addressable, but never outranks a node that is in the tree).
-    ///
-    /// Deliberately not `nodes.values.first` — a Swift dictionary's iteration
-    /// order is unspecified and hash-seeded per process, so a first-match lookup
-    /// over duplicate ids answered differently between two runs of one command.
+    /// The node a selector names: the best of `ranked(where:)`.
     public func first(where match: (Node) -> Bool) -> Node? {
-        var seen = Set<String>()
-        var found: Node?
-        func visit(_ ref: String) {
-            guard found == nil, !seen.contains(ref) else { return }
-            seen.insert(ref)
-            guard let node = nodes[ref] else { return }
-            if match(node) { found = node; return }
-            for child in node.children { visit(child) }
-        }
-        visit(rootRef)
-        for ref in nodes.keys.sorted() where found == nil { visit(ref) }
-        return found
+        ranked(where: match).first
     }
-    /// Every node in **document order** — the order `first(where:)` searches in.
+
+    /// Every node satisfying `match`, the one a selector should mean first.
+    ///
+    /// An app repeats an id whenever one screen covers another that has the same
+    /// control, so: nodes that can be aimed at (visible, with a frame) before those
+    /// that cannot, then the highest-stacked window, then document order. Plain
+    /// document order picked the BOTTOM window, and a tap aimed at the covered
+    /// control landed on whatever the top window had at that point. `--label`
+    /// (`Render.labelHit`) already ranked windows this way.
+    ///
+    /// Never a dictionary's own order: it is hash-seeded per process, so duplicate
+    /// ids answered differently between two runs of one command.
+    public func ranked(where match: (Node) -> Bool) -> [Node] {
+        let hits = documentOrder().filter(match)
+        guard hits.count > 1 else { return hits }
+        let windows = windowRefs()
+        let keyed = hits.enumerated().map { offset, node in
+            (node: node, hidden: node.isVisible && node.frame != nil ? 0 : 1,
+             depth: -(windowRefOf(node.ref).flatMap(windows.firstIndex(of:)) ?? -1), offset: offset)
+        }
+        return keyed.sorted { ($0.hidden, $0.depth, $0.offset) < ($1.hidden, $1.depth, $1.offset) }.map(\.node)
+    }
+
+    /// Every node in **document order** — root first, depth-first,
+    /// then any unreached ref in sorted order.
     /// For a walk that must not depend on dictionary iteration (see above).
     public func documentOrder() -> [Node] {
         var seen = Set<String>()

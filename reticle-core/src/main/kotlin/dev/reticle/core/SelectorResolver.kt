@@ -70,10 +70,10 @@ class SelectorResolver(
         // 2. Semantic tree first. Use the matched node's own ref rather than
         //    re-scanning for it — the semantic tree preserves snapshot refs.
         selector.testId?.let { id ->
-            semantic.findByTestId(id)?.let { n -> n.frame?.let { return Resolved(center(it), "semantic:testId", n.ref) } }
+            snapshot.firstNode { it.testId == id }?.let { semantic.node(it.ref) }?.let { n -> n.frame?.let { return Resolved(center(it), "semantic:testId", n.ref) } }
         }
         selector.resourceId?.let { id ->
-            semantic.findByResourceId(id)?.let { n -> n.frame?.let { return Resolved(center(it), "semantic:resourceId", n.ref) } }
+            snapshot.firstNode { it.resourceId == id }?.let { semantic.node(it.ref) }?.let { n -> n.frame?.let { return Resolved(center(it), "semantic:resourceId", n.ref) } }
         }
         selector.cssSelector?.let { css ->
             nodeByCssSelector(css)?.let { n -> n.frame?.let { return Resolved(center(it), "dom:css", n.ref) } }
@@ -184,8 +184,7 @@ class SelectorResolver(
     /**
      * Every node in document order (DFS from the root, then unreached refs
      * sorted). Label matching iterates this rather than the node map so that when
-     * two candidates tie, both platforms report the same one — the same reason
-     * `Snapshot.firstNode` exists.
+     * two candidates tie, both platforms report the same one.
      */
     private fun documentOrder(): List<Node> {
         val out = ArrayList<Node>(snapshot.nodes.size)

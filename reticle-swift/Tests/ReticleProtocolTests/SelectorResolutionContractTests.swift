@@ -100,7 +100,7 @@ final class SelectorResolutionContractTests: XCTestCase {
             let resolved = try SelectorResolution.resolve(
                 snapshot: fixture.snapshot, semantic: semantic, selector: TargetSelector(testId: "dup.button")
             )
-            XCTAssertEqual(resolved?.ref, "n2", "duplicate testId must always resolve to the first in document order")
+            XCTAssertEqual(resolved?.ref, "n7", "a duplicate testId must always resolve in the topmost window")
         }
     }
 

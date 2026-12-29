@@ -252,10 +252,10 @@ public enum Render {
     /// pseudo-class assertion.
     public static func findNode(_ snapshot: Snapshot, _ selector: Selector) throws -> Node? {
         if let testId = selector.testId {
-            if let n = orderedRefs(snapshot).lazy.compactMap({ snapshot.nodes[$0] }).first(where: { $0.testId == testId }) { return n }
+            if let n = snapshot.first(where: { $0.testId == testId }) { return n }
         }
         if let resourceId = selector.resourceId {
-            if let n = orderedRefs(snapshot).lazy.compactMap({ snapshot.nodes[$0] }).first(where: { $0.resourceId == resourceId }) { return n }
+            if let n = snapshot.first(where: { $0.resourceId == resourceId }) { return n }
         }
         if let css = selector.cssSelector {
             // The matcher itself, so an unsupported construct surfaces as the

@@ -85,11 +85,11 @@ public enum SelectorResolution {
         // 2. The semantic tree — the honest input surface, and the only one
         //    Compose/SwiftUI expose.
         if let testId = selector.testId,
-           let r = resolved(semantic.findByTestId(testId), "semantic:testId") {
+           let r = resolved(firstNode(snapshot, { $0.testId == testId }).flatMap { semantic.node($0.ref) }, "semantic:testId") {
             return r
         }
         if let resourceId = selector.resourceId,
-           let r = resolved(semantic.findByResourceId(resourceId), "semantic:resourceId") {
+           let r = resolved(firstNode(snapshot, { $0.resourceId == resourceId }).flatMap { semantic.node($0.ref) }, "semantic:resourceId") {
             return r
         }
         if let css = selector.cssSelector {
@@ -181,8 +181,8 @@ public enum SelectorResolution {
         return nil
     }
 
-    /// First matching node in **document order** — see `Snapshot.first(where:)`,
-    /// which explains why this is not `nodes.values.first`.
+    /// The node an id names when an app repeats it: topmost window first — see
+    /// `Snapshot.ranked(where:)`.
     private static func firstNode(_ snapshot: Snapshot, _ match: (Node) -> Bool) -> Node? {
         snapshot.first(where: match)
     }
