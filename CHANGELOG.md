@@ -9,8 +9,9 @@ Numbered a MINOR: two things that used to pass now fail. An unknown key in an
 `act batch` step is an error, and `reticle serve` answers 403 to a request that
 comes from a web page or under another host name.
 
-Checked by unit tests and, for `reticle serve`, by a local end-to-end run. Nothing
-in this release was run on a phone, an emulator or a simulator.
+Checked by unit tests, by the full Android end-to-end script on an Android 16
+emulator (with the JVM build of the helper, not the native one that ships) and, for
+`reticle serve`, by a local end-to-end run. Not run on a physical phone or on iOS.
 
 - **An id repeated on two stacked screens now means the one on top.** When a dialog
   or a pushed screen covered another with the same `--test-id`, `--resource-id` or
