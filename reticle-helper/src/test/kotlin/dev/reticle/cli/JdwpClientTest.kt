@@ -96,7 +96,7 @@ class JdwpClientTest {
 
     @Test
     fun aHandshakeThatIsNeverAnsweredTimesOut() {
-        // Accepts, reads, says nothing: what a channel another debugger holds can do.
+        // Accepts, reads, says nothing.
         val port = serve { input, _ -> input.readFully(ByteArray(handshake.size)); Thread.sleep(60_000) }
         System.setProperty("reticle.jdwp.handshakeTimeoutMs", "300")
         try {

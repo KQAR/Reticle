@@ -50,10 +50,11 @@ class JdwpClient(private val socket: Socket) : Closeable {
         output.write(HANDSHAKE)
         output.flush()
         val echo = ByteArray(HANDSHAKE.size)
-        // Bounded: a channel can accept and then say nothing (another debugger holds
-        // the VM, a dud adb forward). [Injector] retries on a budget it only checks
-        // between attempts, so one silent attempt used to hang it for good. The
-        // SocketTimeoutException is an IOException, like the EOF it already retries.
+        // Bounded: a peer that accepts and then says nothing blocked this read for good,
+        // since [Injector] checks its retry budget only between attempts. Seen once in a
+        // unit test, for 10 minutes. A channel another debugger holds is NOT that case:
+        // it answers with an EOF (measured, Android 16). SocketTimeoutException is an
+        // IOException, like the EOF the injector already retries.
         socket.soTimeout = HANDSHAKE_TIMEOUT_MS
         try {
             input.readFully(echo)
