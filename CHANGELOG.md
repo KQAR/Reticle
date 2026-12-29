@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+- **`reticle skill show` is about a third shorter.** The guide had grown back past the
+  size it was once cut from. Wheel pickers, long lists, form markers, `type`'s
+  read-back, real-device iOS actions and injection failures moved to topics
+  (`wheels`, `long-lists`, `forms`, `keyboard`, `ios-device-actions`, `app-inject`);
+  the guide keeps the rule and says when to open each. A test now caps its size.
+
 ## 0.25.0 - 2026-12-25
 
 The iOS system channel can swipe, drag and press the hardware buttons.

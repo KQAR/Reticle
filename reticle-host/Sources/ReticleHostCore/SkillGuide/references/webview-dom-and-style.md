@@ -67,3 +67,16 @@ structural, not a transient degrade — retrying or waiting will never produce D
 nodes. The node carries `dom:unsupported-kernel` with the class name in
 `custom.domKernel`, so it never looks like an empty page. iOS is unaffected —
 there is one web engine.
+
+## What `ui coverage` counts
+
+`ui coverage` asks the same question about the whole screen: it samples on a stated
+grid and reports the share of touch-relevant cells with an addressable node over
+them, then lists each unreachable region by reason, host ref and rect. Two honest
+limits are in the output rather than behind it. A **screen-sized tappable
+container** (a `WebView`, a scroll host) is not counted as cover for the points
+inside it — a selector tap on it lands on its own centre, not where you aimed — so
+its interior appears as `container-only`; and cells where a node is captured but
+nothing is interactive are reported as `inert` rather than as gaps, because without
+pixels a paragraph of text and a control the projection failed to mark are the same
+observation.
