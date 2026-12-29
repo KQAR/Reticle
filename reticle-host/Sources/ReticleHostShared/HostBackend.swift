@@ -237,9 +237,8 @@ public struct ActRequest: @unchecked Sendable {
     public var traceOutput: String?
     public var traceAuto: Bool = false
     public var traceDelayMs: Int?
-    /// Keys a batch step carried that are not part of this shape. Forwarded
-    /// verbatim over the wire, so a step written against a newer helper still
-    /// reaches it, and named here so "silently dropped" is not the alternative.
+    /// Wire params that are not part of an act's shape (a batch step's `serial` and
+    /// `port`, `ui read-list`'s paging), sent as they are.
     public var extraWireParams: [String: Any] = [:]
 
     public init(gesture: String, package: String, selector: HostSelector = .init()) {
@@ -504,12 +503,12 @@ public extension ActRequest {
     /// Builds a request from one `act batch --file` step.
     ///
     /// A batch step is user JSON whose keys are the protocol's own field names, so
-    /// this is where untyped input legitimately enters. Keys this shape knows become
-    /// typed fields; anything else is carried in `extraWireParams` rather than
-    /// dropped — a step written against a newer helper than this host still reaches
-    /// it, which is the property the old pass-the-dictionary-through design had for
-    /// free and a closed struct would have quietly removed.
-    static func fromBatchStep(_ step: [String: Any], defaultPackage: String) -> ActRequest {
+    /// this is where untyped input legitimately enters. A key this shape does not
+    /// know is an error, like an unknown flag on a single `act`: it used to be
+    /// forwarded and ignored, so `"verfy"` ran the step without its check and
+    /// `"strikt"` ran past the gate. (Forwarding served a helper newer than the
+    /// host; the two now ship in one zip.)
+    static func fromBatchStep(_ step: [String: Any], defaultPackage: String) throws -> ActRequest {
         var request = ActRequest(
             gesture: step["gesture"] as? String ?? "",
             package: step["package"] as? String ?? defaultPackage
@@ -545,7 +544,7 @@ public extension ActRequest {
         _ = take("package")
         request.selector = HostSelector(
             testId: string("testId"), resourceId: string("resourceId"),
-            cssSelector: string("css"), ref: string("ref"), point: string("point"),
+            cssSelector: string("css") ?? string("cssSelector"), ref: string("ref"), point: string("point"),
             label: string("label"), region: string("region"), alias: string("alias")
         )
         request.from = string("from")
@@ -581,7 +580,16 @@ public extension ActRequest {
         // Host-side step controls, consumed by the batch runner and never sent.
         _ = take("strict")
         _ = take("delayMs")
-        request.extraWireParams = extra
+        // Which device and port to talk to: read by the helper, not part of an act.
+        for key in ["serial", "port"] {
+            if let value = take(key) { request.extraWireParams[key] = value }
+        }
+        guard !request.gesture.isEmpty else { throw HelperError("missing gesture") }
+        guard extra.isEmpty else {
+            throw HelperError("unknown key(s) " + extra.keys.sorted().map { "\"\($0)\"" }.joined(separator: ", ")
+                + ". A step takes the same fields as a single `act`, in camelCase "
+                + "(`reticle skill show flows-and-waiting`).")
+        }
         return request
     }
 }
