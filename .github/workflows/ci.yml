@@ -87,12 +87,15 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       code: ${{ steps.check.outputs.code }}
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
-      # The macOS job below costs ~14 minutes on a single runner, and a change
+      # The macOS job below costs 20-30 minutes on a single runner, and a change
       # that only edits prose cannot break a Swift build. Docs still keep their
       # guard: the validators in `validate` (map sync, translated
       # headings, version lockstep) run on EVERY change, docs included.
@@ -101,8 +104,13 @@ jobs:
       # push, a shallow fetch) answers `code=true` and the full job runs. The
       # cost of a needless build is minutes; the cost of skipping a real one is
       # a broken release artifact.
+      #
+      # A merge whose content the PR already tested is skipped too: it was most of
+      # main's runs, and a release waited in the same macOS queue behind it.
       - name: Classify the diff
         id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           if [ "${{ github.event_name }}" = "pull_request" ]; then
@@ -122,7 +130,12 @@ jobs:
           # Everything outside this set is code as far as the macOS build is
           # concerned — including the workflow itself and the e2e scripts it runs.
           if echo "$files" | grep -qvE '^(docs/|[^/]*\.md$|LICENSE$)'; then
-            echo "code=true" >> "$GITHUB_OUTPUT"
+            if [ "${{ github.event_name }}" = "push" ] \
+                && scripts/ci-already-tested.sh "$GITHUB_REPOSITORY" "$GITHUB_SHA"; then
+              echo "code=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "code=true" >> "$GITHUB_OUTPUT"
+            fi
           else
             echo "code=false" >> "$GITHUB_OUTPUT"
             echo "docs-only change -> skipping the macOS host build"
@@ -133,8 +146,8 @@ jobs:
     name: Build Swift host + native helper (macOS arm64)
     # The shipped distribution is macOS arm64 only (Swift host + native-image
     # helper). This job is the CI guard for those release-critical pieces, which
-    # the ubuntu build can't exercise. Skipped for docs-only changes — see the
-    # `scope` job, which fails open when it cannot classify the diff.
+    # the ubuntu build can't exercise. Skipped for docs-only changes and for merges
+    # the PR already tested — see the `scope` job, which fails open when in doubt.
     needs: scope
     if: needs.scope.outputs.code == 'true'
     runs-on: macos-26
@@ -146,11 +159,15 @@ jobs:
       # the runner image bumps 26.x on its own schedule and a hard-coded path
       # breaks the build every time it does.
       - name: Select Xcode 26 (Swift 6.2)
+        id: xcode
         run: |
           set -euo pipefail
           xc="$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)"
           [ -n "$xc" ] || { echo "no Xcode 26 on runner"; ls -d /Applications/Xcode*.app; exit 1; }
           echo "selecting $xc"; sudo xcode-select -s "$xc"; swift --version
+          # Part of the cache keys below: a build made on one runner image is not
+          # reused on the next, and a key that never changes is never saved again.
+          echo "image=$ImageOS-$ImageVersion" >> "$GITHUB_OUTPUT"
 
       - name: Set up GraalVM (JDK 21, native-image)
         uses: graalvm/setup-graalvm@v1
@@ -162,15 +179,24 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v5
 
-      # This runner bills at 10x; without this cache every push recompiles the
-      # full swift-nio/hummingbird dependency graph from scratch.
+      # Without this cache every run recompiles the full swift-nio/hummingbird
+      # dependency graph from scratch. With a fixed key it "hit" for a month while
+      # recompiling almost all of it: 1670 of 2760 steps, against 268 when fresh.
       - name: Cache SwiftPM build
         uses: actions/cache@v4
         with:
           path: reticle-host/.build
-          key: swiftpm-${{ runner.os }}-xcode16.4-${{ hashFiles('reticle-host/Package.resolved') }}
+          key: swiftpm-${{ steps.xcode.outputs.image }}-${{ hashFiles('reticle-host/Package.resolved') }}
           restore-keys: |
-            swiftpm-${{ runner.os }}-xcode16.4-
+            swiftpm-${{ steps.xcode.outputs.image }}-
+
+      - name: Cache cargo build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            reticle-device/target
+          key: cargo-${{ steps.xcode.outputs.image }}-${{ hashFiles('reticle-device/Cargo.lock') }}
 
       - name: Build the native helper
         run: ./gradlew :reticle-helper:nativeHelper --stacktrace
