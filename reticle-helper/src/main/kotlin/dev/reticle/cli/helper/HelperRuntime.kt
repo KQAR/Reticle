@@ -1,15 +1,8 @@
 package dev.reticle.cli
 
 import dev.reticle.cli.platform.DeviceController
-import dev.reticle.core.CssSelectorMatch
-import dev.reticle.core.Node
-import dev.reticle.core.Point
 import dev.reticle.core.PortMap
 import dev.reticle.core.RuntimeInfo
-import dev.reticle.core.SelectorResolver
-import dev.reticle.core.SemanticTree
-import dev.reticle.core.Snapshot
-import dev.reticle.core.TapReach
 import kotlinx.serialization.json.JsonObject
 
 /**
@@ -189,118 +182,4 @@ private fun describeHealth(health: RuntimeHealth?): String = when (health) {
     is RuntimeHealth.Unreachable -> "unreachable (connection refused)"
     is RuntimeHealth.Unresponsive -> "unresponsive (${health.detail})"
     is RuntimeHealth.Foreign -> "foreign server (${health.sample})"
-}
-
-/** A selector or raw point resolved to the exact screen coordinate adb will tap. */
-internal data class ResolvedInputTarget(
-    val point: Point,
-    val source: String,
-    val ref: String?,
-    /**
-     * Set when the point is NOT the frame's own centre because the frame is
-     * partly off screen or partly clipped away — see [TapReach]. Reported so the
-     * caller learns the target was only half there rather than silently getting a
-     * different coordinate than the tree implies.
-     */
-    val reachNote: String? = null,
-)
-
-internal fun resolveInputTarget(device: DeviceController, pkg: String, params: JsonObject): ResolvedInputTarget {
-    params.str("alias")?.let { alias ->
-        val entry = AliasEntry.from(params, alias)
-        // The cache records where the node WAS when the outline ran; re-resolve
-        // against the live tree so a relayout between `ui outline` and `act`
-        // doesn't land the tap on stale coordinates. The cached frame is the
-        // fallback when the runtime can't answer or the node is gone.
-        aliasLiveTarget(device, pkg, params, alias, entry)?.let { return it }
-        val point = Point(entry.frame.centerX, entry.frame.centerY)
-        return ResolvedInputTarget(point, "outline:$alias (cached frame)", entry.ref)
-    }
-    params.str("point")?.let {
-        val (x, y) = parseXY(it)
-        return ResolvedInputTarget(Point(x.toDouble(), y.toDouble()), "point", null)
-    }
-    val client = runtimeClientFor(device, pkg, params)
-    assertHealthy(client, pkg)
-    val snapshot = client.snapshot()
-    val semantic = SemanticTree.build(snapshot)
-    val selector = selectorFrom(params)
-    val resolved = SelectorResolver(snapshot, semantic).resolve(selector)
-        ?: throw CliError(SelectorDiagnostics.pointMiss(snapshot, selector))
-    System.err.println("reticle-helper: resolved via ${resolved.source} -> ref=${resolved.ref}")
-    return withReach(snapshot, ResolvedInputTarget(resolved.point, resolved.source, resolved.ref))
-}
-
-/**
- * Aim at the part of the target a touch can actually reach, or refuse.
- *
- * A frame is a LAYOUT box: half of it can be below the display or scrolled under
- * a sticky header while the tree still reports the whole rect, and a tap at its
- * centre then goes nowhere or to whatever is behind the container. Both were
- * measured on a device and both reported `settled=1` — see [TapReach].
- *
- * Refusing is right here, unlike the occlusion warning: a point outside the
- * display or outside every clip cannot be the caller's intent, the tool computed
- * it (the caller named a selector), and the fix — `act scroll-to` — is one
- * command. A coordinate the caller typed themselves is left alone: that is their
- * measurement, and `--point` already carries its own coverage verdict.
- */
-private fun withReach(snapshot: Snapshot, target: ResolvedInputTarget): ResolvedInputTarget {
-    val ref = target.ref ?: return target
-    val reach = TapReach.of(snapshot, ref) ?: return target
-    val point = reach.point ?: throw CliError(reach.explain(ref))
-    if (!reach.adjusted) return target
-    return target.copy(point = point, reachNote = reach.explain(ref))
-}
-
-/**
- * Re-resolve a cached outline entry against the live tree. Match by the
- * entry's stable selector (testId / resourceId / css) first, then by
- * label+role; when several nodes match (repeated list items), prefer the one
- * nearest the cached frame — that is the node the alias pointed at, wherever
- * the relayout moved it. Null when the runtime is unreachable or nothing
- * matches anymore (the caller falls back to the cached frame).
- */
-private fun aliasLiveTarget(
-    device: DeviceController,
-    pkg: String,
-    params: JsonObject,
-    alias: String,
-    entry: AliasEntry,
-): ResolvedInputTarget? = runCatching {
-    val client = runtimeClientFor(device, pkg, params)
-    if (client.probe() !is RuntimeHealth.Healthy) return null
-    val nearest = aliasLiveMatch(client.snapshot(), entry) ?: return null
-    val frame = nearest.frame!!
-    ResolvedInputTarget(Point(frame.centerX, frame.centerY), "outline:$alias->live", nearest.ref)
-}.getOrNull()
-
-/**
- * The live node a cached outline entry points at, or null when it is gone.
- * Pure matching half of [aliasLiveTarget], separated so it can be tested
- * without a device.
- *
- * The cached `css` is the SHORTEST unique handle `CssHandle` cut from the node's
- * path (`#pay`, or a suffix of it), so it is matched structurally — never by string
- * equality against the full path, which almost never held and left every DOM alias
- * to the label+role fallback. A handle the matcher cannot parse is a miss, not an
- * error. Twin of the host's `AliasMatch` (which `tap --alias` uses); this one only
- * serves `type --alias` until `type` moves to the host too.
- */
-internal fun aliasLiveMatch(live: Snapshot, entry: AliasEntry): Node? {
-    val nodes = live.nodes.values.filter { it.isVisible && it.frame != null }
-    val matched = nodes.filter { node ->
-        (entry.testId != null && node.testId == entry.testId) ||
-            (entry.resourceId != null && node.resourceId == entry.resourceId) ||
-            (entry.css != null && runCatching { CssSelectorMatch.matches(live, node, entry.css) }.getOrDefault(false))
-    }.ifEmpty {
-        val label = entry.label ?: return null
-        nodes.filter { (it.contentDescription ?: it.text) == label && (it.role ?: it.typeName) == entry.role }
-    }
-    return matched.minByOrNull { node ->
-        val f = node.frame!!
-        val dx = f.centerX - entry.frame.centerX
-        val dy = f.centerY - entry.frame.centerY
-        dx * dx + dy * dy
-    }
 }

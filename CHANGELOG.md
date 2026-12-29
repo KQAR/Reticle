@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- **Android `act type` runs in the host too** (#326), so the helper no longer decides
+  anything about a gesture. What it checks and reports is unchanged, with three
+  exceptions. Text that did not fully land is staged on the clipboard before the field
+  is emptied for the retry, so a clipboard that refuses it no longer costs the field what
+  it had. `type --alias` finds its field again after the focusing tap renumbers the
+  screen. The action trace records where `type` tapped.
+  **The helper's `act` RPC method is gone**: a client of `POST /helper/rpc` that sent it
+  gets a 400. `editorAction` and `setClipboard` are new. The CLI is unaffected.
 - **Android `act scroll-to` and `act wheel` run in the host**, over the same
   `snapshot` and `input` calls as `tap` (#326). `scroll-to` is now one
   implementation for both platforms, so on Android it also takes `--label`, and on

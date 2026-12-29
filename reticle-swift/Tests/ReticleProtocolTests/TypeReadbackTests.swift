@@ -2,8 +2,8 @@ import Foundation
 import Testing
 import ReticleProtocol
 
-/// Pins `TypeReadback.classify` against the fixture the Kotlin
-/// `TypeReadbackTest` reads too: reticle-protocol/fixtures/type-readback.cases.json.
+/// Pins `TypeReadback.classify` against
+/// reticle-protocol/fixtures/type-readback.cases.json.
 @Suite("type read-back classification")
 struct TypeReadbackTests {
     private struct Case: Decodable {

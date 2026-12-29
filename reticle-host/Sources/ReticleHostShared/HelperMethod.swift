@@ -39,7 +39,10 @@ public enum HelperMethod: String, CaseIterable, Sendable {
     case toastWatch
     /// Agent IMM hide, `KEYCODE_ESCAPE` fallback — an Android-only fallback, so one call.
     case hideKeyboard
-    case act
+    /// The focused field's IME action; `KEYCODE_ENTER` fallback, one call for the same reason.
+    case editorAction
+    /// Stage text for a `paste` — the only path for non-ASCII text.
+    case setClipboard
     case mutate
     case logs
     case logcat

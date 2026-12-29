@@ -119,7 +119,8 @@ object Helper {
         "input" -> HelperDeviceCommands.input(params)
         "toastWatch" -> HelperDeviceCommands.toastWatch(params)
         "hideKeyboard" -> HelperDeviceCommands.hideKeyboard(params)
-        "act" -> HelperDeviceCommands.act(params)
+        "editorAction" -> HelperDeviceCommands.editorAction(params)
+        "setClipboard" -> HelperDeviceCommands.setClipboard(params)
         "mutate" -> HelperDeviceCommands.mutate(params)
         "logs" -> HelperDeviceCommands.logs(params)
         "logcat" -> HelperDeviceCommands.logcat(params)
@@ -133,7 +134,7 @@ object Helper {
 
     /**
      * CI's native-image smoke: decode a snapshot file with no device. Every other
-     * method that deserializes (uiReport, act) needs adb, and kotlinx-serialization
+     * method that deserializes (uiReport) needs adb, and kotlinx-serialization
      * under native-image (enums, the polymorphic MetadataValue) is the path most
      * likely to break in the native binary while the JVM tests stay green.
      */

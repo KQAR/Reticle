@@ -53,13 +53,6 @@ class InputBackend(private val adb: DeviceController) : InputDispatcher {
 
     companion object {
         /**
-         * `adb shell input text` can only emit ASCII; anything outside it (CJK,
-         * accented Latin, emoji, …) is silently dropped. Callers route non-ASCII
-         * through the agent clipboard + paste path instead.
-         */
-        fun isAsciiTypeable(text: String): Boolean = text.all { it.code in 0x20..0x7E }
-
-        /**
          * Build the shell argument for `adb shell input text`. Two independent
          * layers:
          *
@@ -72,7 +65,8 @@ class InputBackend(private val adb: DeviceController) : InputDispatcher {
          *     (`$(…)` / backticks in typed text ran on device). A literal single
          *     quote is emitted with the POSIX `'\''` idiom.
          *
-         * Gated by [isAsciiTypeable]; non-ASCII goes through the clipboard path.
+         * `input text` silently drops anything outside printable ASCII; the host
+         * sends such text through `setClipboard` + `paste` instead.
          */
         fun shellArgForInputText(value: String): String {
             val spaceEncoded = value.replace(" ", "%s")

@@ -101,24 +101,17 @@ Common optional params on device methods: `serial`, `port`, `hostPort` (the host
 end of the forward; defaults to a port derived from serial + package, never the
 device port). Selector
 params (where noted): `testId`, `resourceId`, `css` (WebView DOM selector),
-`ref`, `point` ("x,y"), `region`, `alias` + `aliasEntry`. The `@N` alias cache
-is the HOST's (`ui outline` renders and writes it there). A `tap --alias` never
-reaches the helper: the host re-finds the entry in a `snapshot` itself
-(`AliasMatch`). For the helper-run gestures (`type`) the host sends the cached
-entry as `aliasEntry` (the cache-entry object: `ref`, `role`, `label?`, `frame`,
-`testId?`, `resourceId?`, `css?`, …); an `alias` arriving without one is refused.
-Either side re-resolves the entry against the live tree before use (matched by
-the entry's selector — `css` structurally, since the cache holds a shortened
-handle — then label+role, nearest-to-cached-frame on ties) so a relayout between
-`ui outline` and `act` does not land on stale coordinates; the cached frame is
-used when the node is gone or the runtime is unreachable, and the result's
-`source` says which path was taken (`outline:@N->live` vs cached frame).
+`ref`, `point` ("x,y"), `region`. An `@N` alias never reaches the helper: `ui
+outline` renders and caches in the HOST, which re-finds the entry in a `snapshot`
+itself (`AliasMatch`: the entry's selector — `css` structurally, since the cache
+holds a shortened handle — then label+role, nearest to the cached frame on ties).
+The cached frame is used when the node is gone or the runtime is unreachable, and
+the result's `source` says which path was taken (`outline:@N->live` vs cached frame).
 
-**Who runs `act` (#326).** The host orchestrates every gesture and the envelope
-around it — `--verify`, the action trace, the Toast Queue watch — over the
-capture and input primitives below. Only `type`
-still runs in the helper's `act`, and the host sends it WITHOUT any envelope key (`verify*`,
-`trace*`, `noToastProbe`), so the helper's `act` returns the bare gesture result.
+**There is no `act` method (#326).** The host orchestrates every gesture and the
+envelope around it — `--verify`, the action trace, the Toast Queue watch — over the
+capture and input primitives below. A client of `POST /helper/rpc` that used to send
+`act` gets a 400 naming the method; drive the primitives, or run `reticle act`.
 
 | Method | Params | Result |
 | --- | --- | --- |
@@ -131,10 +124,11 @@ still runs in the helper's `act`, and the host sends it WITHOUT any envelope key
 | `launch` | `package` (req) | `{ "pid", "packageName", "port", "agentVersion" }` — monkey-launches a LINKED app and waits for its runtime |
 | `uiReport` | `package` (req) | `{ "nodeCount", "compactItemCount", "semanticNodeCount", "snapshot": <Snapshot>, "semantics": <SemanticTree>, "compact": <CompactObservation> }` |
 | `snapshot` | `package` (req), `probe?` (default `true`: the `/runtime` health + pid identity check `uiReport` does; a polling loop passes `false` after its first fetch), `screenshotPath?` (also fetch the agent's `/screenshot` and write it to this path — host and helper share a machine) | `{ "snapshot": <Snapshot> }`, plus `"screenshot": bool` when `screenshotPath` was given (false = no picture could be taken; the snapshot still stands) — the agent's `/snapshot` body forwarded as-is, not decoded by the helper. The host's own loops (`act wait`, a tap's settle confirm, `--verify`) poll this and judge in Swift; a trace side is one call with `screenshotPath` |
-| `input` | `kind` (req): `tap` (`x`, `y`), `swipe` / `drag` (`from`, `to` as "x,y", `durationMs?` — 300 / 1000), `text` (`text`, `perCharDelayMs?`), `keyevent` (`keys`: array of key codes), `paste` | `{ "ok": bool, "stderr"? }` — one `adb shell input`, nothing decided. The ASCII check and shell escaping of `text` stay here (device I/O) |
+| `input` | `kind` (req): `tap` (`x`, `y`), `swipe` / `drag` (`from`, `to` as "x,y", `durationMs?` — 300 / 1000), `text` (`text`, `perCharDelayMs?`), `keyevent` (`keys`: array of key codes), `paste` | `{ "ok": bool, "stderr"? }` — one `adb shell input`, nothing decided. The shell escaping of `text` stays here (device I/O); `text` must be printable ASCII, or `input text` drops it silently |
 | `toastWatch` | `op: "start"`, `package` → `{ "token" }`; `op: "stop"`, `token` → `{ "toasts": [ { "summary", "kind", "duration?" } ] }` | The Toast Queue watch an action is wrapped in (a text toast is in no window of the app). The sampling thread and dumpsys parsing stay in the helper. A token not stopped within 60s is reaped — the helper is shared across commands — and `stop` of an unknown token is an empty list |
 | `hideKeyboard` | `package` (req) | `{ "gesture": "hideKeyboard", "via", "wasVisible"?, "keyboardVisible"? }` — agent IMM first; `KEYCODE_ESCAPE` when the agent is unreachable (`via` says so, and the state is then unknown) |
-| `act` | `gesture` (`type` — every other gesture runs in the host), `package` (req); selector or `alias` + `aliasEntry`; `text`, `submit?` (perform the focused field's IME editor action after typing — agent `/editor-action` preferred, `KEYCODE_ENTER` fallback), `clear?`, `typeDelayMs?` | `{ "gesture", ... }` — the bare gesture result; the host adds `verify`, `trace` and any `toast*` fields. type with `submit` adds `"submit": { "via", "action?" }`. Host `act batch --file` hands each step to the same host orchestration; it is not a separate helper method — step keys are these protocol field names (so `resourceId`, `ref`, `point`, `alias`, `region` all work in steps). |
+| `editorAction` | `package` (req) | `{ "via", "action"?, "keyboardVisible"? }` — the focused field's IME action, for `type --submit`: agent `/editor-action` first; `KEYCODE_ENTER` when the agent is unreachable or finds no focused field (`via` says so) |
+| `setClipboard` | `package` (req), `text` (req) | `{}` — stage text through the agent, for an `input` of kind `paste`. The only path for non-ASCII text |
 | `mutate` | `package` (req), `property`, `value`, selector | `{ "applied", "ref", "previousValue" }` |
 | `logs` | `package` (req) | `{ "entries": [ { "level", "message" }, ... ] }` (app-authored runtime logs) |
 | `logcat` | `serial?` | `{ "lines": [ "<agent logcat>", ... ] }` (process-wide; works without a runtime) |
@@ -178,12 +172,12 @@ still runs in the helper's `act`, and the host sends it WITHOUT any envelope key
 The Swift host (`reticle-host/`) now reaches functional parity with the Kotlin
 CLI's one-shot command surface through these methods: device control
 (status/inject/launch), evidence (uiReport/screenshot/logs/logcat), and
-action (act/mutate), plus the primitives the host orchestrates `act` over
-(`snapshot`, `input`, `toastWatch`, `hideKeyboard`). `screenshot` crosses as
+mutation (mutate), plus the primitives the host orchestrates `act` over
+(`snapshot`, `input`, `toastWatch`, `hideKeyboard`, `editorAction`, `setClipboard`). `screenshot` crosses as
 base64 (`pngBase64`); a trace's screenshots go to a file (`snapshot.screenshotPath`). There is
 no render method: every `ui <view>` (including `outline` and its alias cache)
 renders in the host from a snapshot file or a `uiReport` capture.
 
 Not yet exposed (add a method + a `Helper.dispatch` branch when needed): a
-streaming/long-poll `logs --follow`, and any future `act` gestures beyond
-tap/swipe/drag/type (e.g. multi-touch pinch, still unimplemented in the backend).
+streaming/long-poll `logs --follow`, and any future `input` kind (e.g. multi-touch pinch,
+still unimplemented in the backend).

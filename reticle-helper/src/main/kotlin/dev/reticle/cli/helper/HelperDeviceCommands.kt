@@ -1,6 +1,5 @@
 package dev.reticle.cli
 
-import dev.reticle.cli.platform.DeviceController
 import dev.reticle.cli.platform.android.Adb
 import dev.reticle.cli.platform.android.Injector
 import dev.reticle.cli.platform.android.InputBackend
@@ -265,23 +264,41 @@ internal object HelperDeviceCommands {
     }
 
     /**
-     * The one gesture that still runs in the helper: `type`. Everything else is
-     * orchestrated by the host over `snapshot` / `input` / `hideKeyboard`, and so is
-     * the envelope around EVERY gesture (`--verify`, the trace, the Toast Queue
-     * watch), so this returns the bare gesture result.
+     * The focused field's IME editor action (the keyboard's Done/Go key, and what React
+     * Native's `onSubmitEditing` listens for), for `type --submit`. The in-app agent
+     * first; when it is unreachable or answers without a focused field,
+     * `KEYCODE_ENTER`, which a single-line field translates into the same action.
+     * One call for the same reason as [hideKeyboard]: the fallback is device I/O.
      */
-    fun act(params: JsonObject): JsonElement {
-        val sub = params.str("gesture") ?: throw CliError("act needs 'gesture'")
-        val pkg = params.str("package") ?: throw CliError("act needs 'package'")
+    fun editorAction(params: JsonObject): JsonElement {
+        val pkg = params.str("package") ?: throw CliError("editorAction needs 'package'")
         val device = Adb.forSerial(params.str("serial"))
         device.ensureDeviceReady()
-        val input = InputBackend(device)
-        return when (sub) {
-            "type" -> HelperTypeText.typeText(input, device, pkg, params)
-            else -> throw CliError(
-                "unknown act gesture '$sub' (the helper runs only type; every other gesture runs in the host)"
-            )
+        val client = runtimeClientFor(device, pkg, params)
+        val healthy = client.probe() is RuntimeHealth.Healthy
+        val result = if (healthy) runCatching { client.performEditorAction() }.getOrNull()?.takeIf { it.performed } else null
+        if (result == null) {
+            val r = InputBackend(device).keyevent("KEYCODE_ENTER")
+            if (!r.ok) throw CliError("typed but submit failed: ${r.stderr.ifBlank { "adb shell did not complete" }}")
         }
+        val keyboard = result?.keyboard ?: if (healthy) runCatching { client.keyboard() }.getOrNull() else null
+        return buildJsonObject {
+            put("via", if (result != null) "agent editorAction" else "keyevent ENTER")
+            result?.action?.let { put("action", it) }
+            keyboard?.let { put("keyboardVisible", it.visible) }
+        }
+    }
+
+    /** Stage text on the device clipboard, for the `paste` input that delivers it. */
+    fun setClipboard(params: JsonObject): JsonElement {
+        val pkg = params.str("package") ?: throw CliError("setClipboard needs 'package'")
+        val text = params.str("text") ?: throw CliError("setClipboard needs 'text'")
+        val device = Adb.forSerial(params.str("serial"))
+        device.ensureDeviceReady()
+        val client = runtimeClientFor(device, pkg, params)
+        assertHealthy(client, pkg)
+        client.setClipboard(text)
+        return JsonObject(emptyMap())
     }
 
     fun mutate(params: JsonObject): JsonElement {
@@ -394,13 +411,6 @@ internal object HelperDeviceCommands {
         }
         out
     }.getOrElse { emptyList() }
-
-    /** A fresh snapshot, or null when the runtime cannot answer for one. */
-    fun liveSnapshot(device: DeviceController, pkg: String, params: JsonObject): Snapshot? =
-        runCatching {
-            val client = runtimeClientFor(device, pkg, params)
-            if (client.probe() is RuntimeHealth.Healthy) client.snapshot() else null
-        }.getOrNull()
 
     private fun reportJson(snapshot: Snapshot, semantic: SemanticTree, compact: CompactObservation): JsonElement =
         buildJsonObject {

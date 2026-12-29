@@ -55,16 +55,16 @@ panel's visual language — the token spec (colors, type, surface ladder) the
   and `reticle-core` no `Render` / `StyleObservation`. Selector-miss diagnostics
   are `ReticleProtocol.SelectorDiagnostics`. Android's `act` is orchestrated in
   the host over the helper's capture and input primitives (`snapshot`, `input`,
-  `toastWatch`, `hideKeyboard`): `wait` (`WaitRunner`), `tap` (`ActTap` — resolve,
+  `toastWatch`, `hideKeyboard`, `setClipboard`, `editorAction`): `wait` (`WaitRunner`), `tap` (`ActTap` — resolve,
   settle confirm, and every piece of evidence, `coverage` / `obstruction` from
   `ScreenCoverage` included), `swipe` / `drag` / `hide-keyboard`, `scroll-to`
-  (`ScrollTo`), `wheel` (`AndroidWheel`, Android-only, in Core), and the envelope
+  (`ScrollTo`), `wheel` (`AndroidWheel`) and `type` (`AndroidTypeText`), both
+  Android-only and in Core, and the envelope
   around every gesture — `--verify` (`ActVerify`), the trace (`ActionTraceWriter`,
   the iOS writer), the Toast Queue watch — all in `ReticleHostAct`, shared with
   iOS. `WaitVerdict`, `DomTapWitness`, `DomRectCheck` and `ActionTraceDiff` have
-  no Kotlin twin. The helper's `act` still runs `type`
-  (unwrapped; the rest of #326 moves it). Still paired: selector
-  resolution, `TapReach` (and `aliasLiveMatch`, for `type --alias`) — only what the in-app agent itself
+  no Kotlin twin, and the helper has no `act` method. Still paired: selector
+  resolution and `TapReach` — only what the in-app agent itself
   calls has to stay in Kotlin. `reticle-core` keeps what the in-app Android agent
   needs (models, capture-side derivations). Do not add new pure logic to
   `reticle-core` or the helper.
@@ -99,8 +99,8 @@ panel's visual language — the token spec (colors, type, surface ladder) the
   injection (`Injector.kt` + `Jdwp.kt`, a dependency-free JDWP client — payload
   dex into a debuggable app, no AAR/repackage/root) and all device I/O live here.
   Selector *resolution* does not: it is fixture-pinned across both languages, so it
-  sits in `reticle-core` beside its Swift twin (`SelectorResolution`), and the helper
-  keeps only the host-side diagnostics for a miss.
+  sits in `reticle-core` beside its Swift twin (`SelectorResolution`), and a miss
+  is explained in the host (`SelectorDiagnostics`).
 
   The three platform seams (device control, injection,
   input) sit behind a `dev.reticle.cli.platform` SPI; the Android implementation

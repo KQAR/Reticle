@@ -1,7 +1,7 @@
 import Foundation
 
-/// What actually reached a field after `act type` dispatched its text — the Swift
-/// twin of the Android helper's `TypeReadback.classify`. Both are pinned by
+/// What actually reached a field after `act type` dispatched its text — the one
+/// implementation, for both platforms (the Kotlin twin went with #326), pinned by
 /// `reticle-protocol/fixtures/type-readback.cases.json`.
 ///
 /// Evidence, not a verdict: an app may transform what it is given (uppercase,

@@ -5,8 +5,7 @@ import Testing
 @testable import ReticleHostShared
 
 /// `ui outline` and `act --alias` on Android, now that the alias cache is the
-/// host's: outline writes it; a tap re-finds the entry in the live tree here, and a
-/// helper-run gesture (`type`) is sent the entry as `aliasEntry`.
+/// host's: outline writes it, and an act re-finds the entry in the live tree here.
 @Suite(.serialized)
 struct OutlineAliasTests {
     private final class Recording: HelperCalling, @unchecked Sendable {
@@ -33,7 +32,7 @@ struct OutlineAliasTests {
         return url
     }
 
-    @Test func outlineWritesTheCacheAndActSendsTheResolvedEntry() async throws {
+    @Test func outlineWritesTheCacheAndActReFindsTheEntry() async throws {
         let home = try tempHome()
         defer { try? FileManager.default.removeItem(at: home) }
         let transport = Recording()
@@ -54,15 +53,13 @@ struct OutlineAliasTests {
         #expect(tap.raw["ref"] as? String == "button")
         #expect(transport.calls.map(\.method).last == "input")
 
-        transport.reply = ["gesture": "type"]
+        // `type` re-finds it the same way. (Nothing holds focus here, so it refuses,
+        // naming where the alias led.)
         var type = ActRequest(gesture: "type", package: "dev.reticle.sample", selector: HostSelector(alias: "@1"))
         type.text = "x"
-        _ = try await backend.act(type)
-        let sent = try #require(transport.calls.last?.params)
-        #expect(sent["alias"] as? String == "@1")
-        let entry = try #require(sent["aliasEntry"] as? [String: Any])
-        #expect(entry["testId"] as? String == "checkout.payButton")
-        #expect((entry["frame"] as? [String: Any])?["y"] as? Double == 200)
+        await #expect(performing: { _ = try await backend.act(type) }, throws: {
+            "\($0)".contains("resolved 'outline:@1->live' -> button")
+        })
     }
 
     @Test func waitRefusesAnAliasByNameWithoutReadingTheCache() async throws {

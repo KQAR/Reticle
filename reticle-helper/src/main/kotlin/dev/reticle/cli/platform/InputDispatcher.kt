@@ -1,9 +1,8 @@
 package dev.reticle.cli.platform
 
 /**
- * Synthesizes real user input on the device, backed by `adb shell input`;
- * `isAsciiTypeable` gates whether text can go through the native typing path or
- * must be staged via the agent clipboard. An internal seam of the Android
+ * Synthesizes real user input on the device, backed by `adb shell input`.
+ * An internal seam of the Android
  * helper, like [DeviceController] — iOS synthesizes input in the Swift host
  * (CoreSimulator HID) and never reaches this code.
  */
@@ -15,7 +14,7 @@ interface InputDispatcher {
      * Type [value] into whatever holds focus. [perCharDelayMs] > 0 sends the
      * characters one at a time with that gap: the escape hatch for a field whose
      * `TextWatcher` reformats on every change and loses characters out of the
-     * default single burst (see `TypeReadback`).
+     * default single burst (see `TypeReadback` in the Swift host).
      */
     fun text(value: String, perCharDelayMs: Int = 0): CommandResult
     /** One or more key codes, dispatched in order in a single call. */
