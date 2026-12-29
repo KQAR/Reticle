@@ -190,6 +190,24 @@ class InjectorSequenceTest {
     }
 
     /**
+     * With the screen off no touch reaches the app, so an idle one never ran the
+     * breakpoint. The dump request does not need the screen; it has to be backgrounded,
+     * since it waits for the thread the breakpoint suspends.
+     */
+    @Test
+    fun theLooperIsAlsoNudgedWithoutTheScreen() {
+        stagePayload()
+        val device = device()
+
+        Injector.inject(device, "com.example.app", restartUnderDebugger = false)
+
+        assertTrue(
+            device.shellCommands.any { it.startsWith("dumpsys activity com.example.app ") && it.endsWith("&") },
+            "saw ${device.shellCommands}"
+        )
+    }
+
+    /**
      * The dead zone: a process that refuses the first attaches must be retried across
      * it, re-issuing the forward each time, because a forward bound onto the closed
      * transport stays a dud and does not self-heal.

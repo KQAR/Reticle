@@ -172,6 +172,13 @@ object Injector : AppInjector {
                     // keys target the input-focused window, which a screen with no
                     // focusable view may not have, so they aren't delivered; a touch is
                     // coordinate-targeted and always reaches the window under the point.
+                    //
+                    // With the screen off, or the app in the background, no touch reaches
+                    // the app, and an idle one then never runs the breakpoint. `dumpsys activity`
+                    // posts a read-only dump message to the app's main looper whatever
+                    // the display state. Backgrounded because it waits for the very
+                    // thread the breakpoint is about to suspend.
+                    adb.shell("dumpsys activity $packageName >/dev/null 2>&1 </dev/null &")
                     adb.shell("input swipe $cx $cy $cx ${cy - 80} 300")
                 }
                 return AppInjector.InjectResult(pid, reported)
