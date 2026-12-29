@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased
+
+- **`act --json` and `act batch` leave the same record as a plain `act`.** An action
+  run with `--json` was never published to a running `reticle serve`, so the panel's
+  timeline missed it, and `act batch` recorded nothing at all without
+  `--trace-output`. Both now record and publish like any other action.
+- **A failed `act batch --json` says which step failed and what already ran**, in
+  `data` (`failedStep`, `count`, `steps`) next to `error`.
+- **An unknown key in a batch step is an error**, found before the first step runs. It
+  used to be ignored, so a misspelled `verify` or `strict` ran the flow without its
+  check. A batch file that carried extra keys now fails until they are removed.
+
 ## 0.25.0 - 2026-12-25
 
 The iOS system channel can swipe, drag and press the hardware buttons.

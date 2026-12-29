@@ -241,6 +241,9 @@ func cmdAct(_ backend: HostBackend, _ args: Args) async throws -> Int32 {
     request.traceDelayMs = try args.intOption("trace-delay")
 
     let outcome = try await backend.act(request)
+    // Before the output branches: the panel's timeline does not depend on how the
+    // caller wanted the result printed.
+    if let trace = outcome.trace { publishTraceIfDaemonIsRunning(trace) }
     if JsonEnvelope.enabled(args) {
         try JsonEnvelope.success(outcome.raw)
         return 0
@@ -279,7 +282,6 @@ func cmdAct(_ backend: HostBackend, _ args: Args) async throws -> Int32 {
     if let verify = outcome.verify { printVerify(verify) }
     if let trace = outcome.trace {
         printTrace(trace, delta: !args.flag("no-delta"))
-        publishTraceIfDaemonIsRunning(trace)
     }
     return 0
 }
@@ -372,23 +374,49 @@ func cmdActBatch(_ backend: HostBackend, _ args: Args) async throws {
     guard !steps.isEmpty else {
         throw HelperError("act batch file must contain at least one step")
     }
+    // Every step is read before the first one runs: a typo in step 5 must not be
+    // found after steps 1-4 have already changed the app.
+    let requests = try steps.enumerated().map { index, step in
+        do {
+            return try ActRequest.fromBatchStep(step, defaultPackage: pkg)
+        } catch {
+            throw HelperError("act batch step \(index + 1): \(error)")
+        }
+    }
     let traceRoot = args.option("trace-output")
+    let autoTrace = traceRoot == nil ? automaticSessionTraceOutput() : nil
     var results: [[String: Any]] = []
     for (index, rawStep) in steps.enumerated() {
-        let gesture = rawStep["gesture"] as? String ?? ""
-        guard !gesture.isEmpty else {
-            throw HelperError("act batch step \(index + 1) is missing gesture")
-        }
-        var request = ActRequest.fromBatchStep(rawStep, defaultPackage: pkg)
-        if let traceRoot, request.traceOutput == nil {
-            request.traceOutput = URL(fileURLWithPath: traceRoot)
-                .appendingPathComponent(String(format: "step-%02d-%@", index + 1, gesture))
-                .path
+        var request = requests[index]
+        let gesture = request.gesture
+        if request.traceOutput == nil {
+            if let traceRoot {
+                request.traceOutput = URL(fileURLWithPath: traceRoot)
+                    .appendingPathComponent(String(format: "step-%02d-%@", index + 1, gesture))
+                    .path
+            } else if let autoTrace {
+                request.traceOutput = autoTrace
+                request.traceAuto = true
+            }
         }
         if let delay = try args.intOption("trace-delay"), request.traceDelayMs == nil {
             request.traceDelayMs = delay
         }
-        let result = try await backend.act(request).raw
+        let result: [String: Any]
+        do {
+            result = try await backend.act(request).raw
+        } catch {
+            throw BatchStepFailure("act batch step \(index + 1) \(gesture): \(error)", step: index + 1, results: results)
+        }
+        results.append(["index": index + 1, "gesture": gesture, "result": result])
+        if let trace = result["trace"] as? [String: Any] { publishTraceIfDaemonIsRunning(trace) }
+        if JsonEnvelope.enabled(args) == false {
+            print("step \(index + 1) \(gesture): \(compactResultLine(result))")
+            if let verify = result["verify"] as? [String: Any] { printVerify(verify) }
+            if let trace = result["trace"] as? [String: Any] {
+                printTrace(trace, delta: !args.flag("no-delta"))
+            }
+        }
         // A `wait` step is the only step that can report a non-fatal
         // disappointment: it never throws, because a predicate that did not come
         // true is an observation. But inside a BATCH the usual intent is a gate —
@@ -400,20 +428,12 @@ func cmdActBatch(_ backend: HostBackend, _ args: Args) async throws {
             if outcome != "resolved" {
                 let predicate = (result["predicate"] as? String) ?? "?"
                 let why = (result["reasons"] as? [Any])?.map { "\($0)" }.joined(separator: ", ")
-                throw HelperError(
+                throw BatchStepFailure(
                     "batch step \(index + 1) wait (\(predicate)) ended \(outcome.uppercased())"
                         + (why?.isEmpty == false ? " — \(why!)" : "")
-                        + ". The step was marked strict, so the batch stops here."
+                        + ". The step was marked strict, so the batch stops here.",
+                    step: index + 1, results: results
                 )
-            }
-        }
-        results.append(["index": index + 1, "gesture": gesture, "result": result])
-        if JsonEnvelope.enabled(args) == false {
-            print("step \(index + 1) \(gesture): \(compactResultLine(result))")
-            if let verify = result["verify"] as? [String: Any] { printVerify(verify) }
-            if let trace = result["trace"] as? [String: Any] {
-                printTrace(trace, delta: !args.flag("no-delta"))
-                publishTraceIfDaemonIsRunning(trace)
             }
         }
         if let delayMs = batchInt(rawStep["delayMs"]), delayMs > 0 {
@@ -425,6 +445,19 @@ func cmdActBatch(_ backend: HostBackend, _ args: Args) async throws {
     }
     if JsonEnvelope.enabled(args) {
         try JsonEnvelope.success(["count": results.count, "steps": results])
+    }
+}
+
+/// A batch that stopped partway. The steps before the failure did run and did
+/// change the app, so `--json` carries their results and the failing step's number
+/// next to the error.
+struct BatchStepFailure: Error, CustomStringConvertible, JsonErrorData {
+    let description: String
+    let jsonErrorData: [String: Any]
+
+    init(_ message: String, step: Int, results: [[String: Any]]) {
+        description = message
+        jsonErrorData = ["failedStep": step, "count": results.count, "steps": results]
     }
 }
 

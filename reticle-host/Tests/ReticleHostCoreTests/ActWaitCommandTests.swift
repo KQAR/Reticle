@@ -224,7 +224,7 @@ struct ActWaitBatchTests {
           { "gesture": "tap", "point": "10,20", "noToastProbe": true }
         ]
         """, screen: SnapshotTransport.screen())
-        #expect(transport.methods.last == "input", "a non-strict wait must not gate the batch")
+        #expect(transport.methods.contains("input"), "a non-strict wait must not gate the batch")
     }
 
     @Test func aBatchWaitStepTakesSeveralCandidatesAsAnArray() async throws {
@@ -234,7 +234,8 @@ struct ActWaitBatchTests {
           { "gesture": "tap", "point": "10,20", "noToastProbe": true }
         ]
         """, screen: SnapshotTransport.screen(testId: "s"))
-        #expect(transport.methods == ["snapshot", "snapshot", "input"])
+        // The last capture is the tap's after-state: batch steps are recorded by default.
+        #expect(transport.methods == ["snapshot", "snapshot", "input", "snapshot"])
     }
 
     @Test func aStrictWaitThatResolvesDoesNotStopTheBatch() async throws {
@@ -244,6 +245,7 @@ struct ActWaitBatchTests {
           { "gesture": "tap", "point": "10,20", "noToastProbe": true }
         ]
         """, screen: SnapshotTransport.screen(testId: "s", text: "Paid"))
-        #expect(transport.methods == ["snapshot", "snapshot", "input"])
+        // The last capture is the tap's after-state: batch steps are recorded by default.
+        #expect(transport.methods == ["snapshot", "snapshot", "input", "snapshot"])
     }
 }
