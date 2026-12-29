@@ -11,13 +11,15 @@ import ReticleProtocol
 /// shared code iOS uses: resolution and the settle confirm (`ActTap`), the tap's
 /// evidence, `--verify` (`ActVerify`), the trace package (`ActionTraceWriter`). The
 /// envelope — verify, trace, the Toast Queue watch — wraps EVERY gesture, including
-/// the three the helper still runs itself (`scroll-to`, `wheel`, `type`), which are
-/// sent its `act` without any envelope key.
+/// `type`, the one the helper still runs itself, which is sent its `act` without any
+/// envelope key.
 extension AndroidBackend {
     /// Gestures whose body runs here.
-    static let hostGestures: Set<String> = ["tap", "swipe", "drag", "hide-keyboard", "hideKeyboard"]
+    static let hostGestures: Set<String> = [
+        "tap", "swipe", "drag", "scroll-to", "scrollTo", "wheel", "hide-keyboard", "hideKeyboard",
+    ]
     /// Gestures whose body still runs in the helper's `act`.
-    static let helperGestures: Set<String> = ["scroll-to", "scrollTo", "wheel", "type"]
+    static let helperGestures: Set<String> = ["type"]
     /// Request keys that belong to the envelope, never forwarded to the helper.
     static let envelopeKeys = ["verify", "verifyTimeoutMs", "traceOutput", "traceAuto", "traceDelayMs", "noToastProbe"]
 
@@ -81,6 +83,12 @@ extension AndroidBackend {
                 (result, target) = try await tap(params, alias: alias, first: traceBefore?.snapshot, fetch: fetch)
             case "swipe", "drag":
                 result = try swipe(request)
+            case "scroll-to", "scrollTo":
+                result = try await scrollTo(params, fetch: fetch)
+            case "wheel":
+                result = try await AndroidWheel(fetch: fetch, swipe: { from, to, durationMs in
+                    try self.dispatchMove("swipe", from: from, to: to, durationMs: durationMs)
+                }).run(params)
             case "hide-keyboard", "hideKeyboard":
                 result = try transport.call(.hideKeyboard, ["package": request.package])
             default:
@@ -208,13 +216,35 @@ extension AndroidBackend {
         return try await ReadList(
             fetch: { try snapshots.fetch() },
             drag: { from, to, durationMs, _ in
-                try self.transport.call(.input, [
-                    "kind": "swipe", "from": "\(Int(from.x)),\(Int(from.y))", "to": "\(Int(to.x)),\(Int(to.y))",
-                    "durationMs": durationMs,
-                ])
+                try self.dispatchMove("swipe", from: from, to: to, durationMs: durationMs)
             },
             via: "adb"
         ).run(request.wireParams)
+    }
+
+    /// `act scroll-to`: the shared loop, reported in whole pixels and `found=1` flags
+    /// like every other Android gesture.
+    private func scrollTo(_ params: [String: Any], fetch: @escaping SnapshotFetch) async throws -> [String: Any] {
+        try await ScrollTo(
+            fetch: fetch,
+            drag: { from, to, durationMs, _ in
+                try self.dispatchMove("drag", from: from, to: to, durationMs: durationMs)
+            },
+            via: "adb"
+        ).run(params).mapValues { value in
+            switch value {
+            case let flag as Bool: return NSNumber(value: flag)
+            case let pixels as Double: return Int(pixels)
+            default: return value
+            }
+        }
+    }
+
+    private func dispatchMove(_ kind: String, from: Point, to: Point, durationMs: Int) throws {
+        try transport.call(.input, [
+            "kind": kind, "from": "\(Int(from.x)),\(Int(from.y))", "to": "\(Int(to.x)),\(Int(to.y))",
+            "durationMs": durationMs,
+        ])
     }
 
     /// `x,y` in whole pixels, as `adb shell input` takes them.

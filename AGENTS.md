@@ -57,12 +57,13 @@ panel's visual language — the token spec (colors, type, surface ladder) the
   the host over the helper's capture and input primitives (`snapshot`, `input`,
   `toastWatch`, `hideKeyboard`): `wait` (`WaitRunner`), `tap` (`ActTap` — resolve,
   settle confirm, and every piece of evidence, `coverage` / `obstruction` from
-  `ScreenCoverage` included), `swipe` / `drag` / `hide-keyboard`, and the envelope
+  `ScreenCoverage` included), `swipe` / `drag` / `hide-keyboard`, `scroll-to`
+  (`ScrollTo`), `wheel` (`AndroidWheel`, Android-only, in Core), and the envelope
   around every gesture — `--verify` (`ActVerify`), the trace (`ActionTraceWriter`,
   the iOS writer), the Toast Queue watch — all in `ReticleHostAct`, shared with
   iOS. `WaitVerdict`, `DomTapWitness`, `DomRectCheck` and `ActionTraceDiff` have
-  no Kotlin twin. The helper's `act` still runs `scroll-to`, `wheel` and `type`
-  (unwrapped; the rest of #326 moves them). Still paired: selector
+  no Kotlin twin. The helper's `act` still runs `type`
+  (unwrapped; the rest of #326 moves it). Still paired: selector
   resolution, `TapReach` (and `aliasLiveMatch`, for `type --alias`) — only what the in-app agent itself
   calls has to stay in Kotlin. `reticle-core` keeps what the in-app Android agent
   needs (models, capture-side derivations). Do not add new pure logic to
@@ -249,7 +250,7 @@ so a user upgrades the CLI and the skill with one `reticle update`.
   change), and refuses both by name.
   - **The success test is resolution through the act's own path, never
     `isVisible`.** An earlier `wait --for appears` proposal was dropped over that
-    proxy (see the comments on `HelperScrollTo` and `ActTap.aim`); the
+    proxy (see the comments on `ScrollTo` and `ActTap.aim`); the
     guarantee this one carries instead is that a `resolved` wait means the very
     next `act` resolves the same way. Visibility and occlusion are reported as
     caveats, not as the verdict.
