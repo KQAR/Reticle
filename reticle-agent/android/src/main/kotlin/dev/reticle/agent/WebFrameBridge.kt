@@ -7,8 +7,6 @@ import org.json.JSONObject
 import java.lang.reflect.Proxy
 import java.util.Collections
 import java.util.WeakHashMap
-import java.util.concurrent.CountDownLatch
-import java.util.concurrent.TimeUnit
 
 /**
  * Per-frame DOM reads on Android — including frames whose document the page itself may
@@ -65,14 +63,55 @@ object WebFrameBridge {
      *  is bounded by time rather than by the number of frames asked. */
     private const val ROUND_TIMEOUT_MS = 600L
 
+    /** What a frame that has already sat out a whole round gets instead. */
+    private const val SILENT_GRACE_MS = 100L
+
     private const val JS_OBJECT = "reticleFrames"
     private val ORIGIN_RULES: Set<String> = Collections.singleton("*")
 
-    /** Replies from one web view's frames, keyed by the index path that was asked. */
-    private class Replies {
-        val payloads = HashMap<String, String>()
-        var latch: CountDownLatch? = null
-        var expected: MutableSet<String> = HashSet()
+    /**
+     * Replies from one web view's frames, keyed by the index path that was asked.
+     *
+     * Remembers which frames sat out a round. Most of those hold a document that loaded
+     * before the probe was registered, so they cannot answer until they navigate, and
+     * waiting the full round for them again made every capture of such a page 600ms
+     * slower. They are still asked, and forgiven as soon as anything changes: a probe
+     * reports in when its document starts, and a late answer counts.
+     */
+    internal class Replies {
+        private val lock = Object()
+        private val payloads = HashMap<String, String>()
+        private val expected = HashSet<String>()
+        private val silent = HashSet<String>()
+
+        fun begin(paths: Collection<String>) = synchronized(lock) {
+            payloads.clear()
+            expected.clear()
+            expected += paths
+        }
+
+        /** A document with the probe in it has started: no frame's silence is old news. */
+        fun onHello() = synchronized(lock) { silent.clear() }
+
+        fun onReply(path: String, payload: String?) = synchronized(lock) {
+            if (payload != null) payloads[path] = payload
+            silent -= path
+            expected -= path
+            lock.notifyAll()
+        }
+
+        /** Blocks for this round's answers; a path that is absent did not answer. */
+        fun await(roundMs: Long, graceMs: Long): Map<String, String> = synchronized(lock) {
+            val start = System.nanoTime()
+            while (expected.isNotEmpty()) {
+                val budget = if (silent.containsAll(expected)) graceMs else roundMs
+                val left = budget - (System.nanoTime() - start) / 1_000_000
+                if (left <= 0) break
+                lock.wait(left)
+            }
+            silent += expected
+            HashMap(payloads)
+        }
     }
 
     private val replies = WeakHashMap<WebView, Replies>()
@@ -154,7 +193,8 @@ object WebFrameBridge {
 
     /**
      * A frame's reply: `{ id, payload }`, where the payload is the traversal's own JSON
-     * for that frame. Delivered on the UI thread by the WebView.
+     * for that frame, or `{ hello }` when a document carrying the probe starts.
+     * Delivered on the UI thread by the WebView.
      */
     private fun onPostMessage(webView: WebView, args: Array<out Any?>?) {
         val message = args?.getOrNull(1) ?: return
@@ -162,13 +202,11 @@ object WebFrameBridge {
             message.javaClass.getMethod("getData").invoke(message) as? String
         }.getOrNull() ?: return
         val json = runCatching { JSONObject(data) }.getOrNull() ?: return
+        val slot = synchronized(replies) { replies[webView] } ?: return
+        if (json.optBoolean("hello")) return slot.onHello()
         val id = json.optString("id").takeIf { it.isNotBlank() } ?: return
         val payload = json.optString("payload").takeIf { it.isNotBlank() && it != "null" }
-        val slot = synchronized(replies) { replies[webView] } ?: return
-        synchronized(slot) {
-            if (payload != null) slot.payloads[id] = payload
-            if (slot.expected.remove(id) && slot.expected.isEmpty()) slot.latch?.countDown()
-        }
+        slot.onReply(id, payload)
     }
 
     /** What one frame needs to be read: where it is, and how its content folds out. */
@@ -184,12 +222,7 @@ object WebFrameBridge {
     fun read(webView: WebView, requests: List<Request>, handler: Handler): Map<String, String> {
         if (requests.isEmpty()) return emptyMap()
         val slot = synchronized(replies) { replies.getOrPut(webView) { Replies() } }
-        val latch = CountDownLatch(1)
-        synchronized(slot) {
-            slot.payloads.clear()
-            slot.expected = requests.mapTo(HashSet()) { it.path }
-            slot.latch = latch
-        }
+        slot.begin(requests.map { it.path })
         val script = requestScript(requests)
         val posted = handler.post {
             runCatching {
@@ -197,11 +230,7 @@ object WebFrameBridge {
             }
         }
         if (!posted) return emptyMap()
-        latch.await(ROUND_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-        return synchronized(slot) {
-            slot.latch = null
-            HashMap(slot.payloads)
-        }
+        return slot.await(ROUND_TIMEOUT_MS, SILENT_GRACE_MS)
     }
 
     /**
@@ -274,6 +303,7 @@ object WebFrameBridge {
               $JS_OBJECT.postMessage(JSON.stringify({ id: request.id, payload: payload }));
             } catch (e) {}
           });
+          try { $JS_OBJECT.postMessage(JSON.stringify({ hello: true })); } catch (e) {}
         })();
     """.trimIndent()
 }

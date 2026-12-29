@@ -111,7 +111,12 @@ reticle act batch --package <pkg> --file steps.json --trace-output reticle-batch
 ```
 
 Batch is host-side sequencing: it stops on the first failing step and still uses
-the same tap/swipe/drag/type backend as individual `act` commands.
+the same tap/swipe/drag/type backend as individual `act` commands. Every step is
+recorded like a single `act`, so `--trace-output` is only needed to choose the
+directory. An unknown key in any step is an error before the first step runs. When a
+step fails, `--json` answers `{"ok":false,"error":…,"data":{"failedStep":2,"count":1,"steps":[…]}}`:
+`steps` holds what already ran, and those steps did change the app. After a strict
+`wait` that did not resolve, the last entry is that wait's own result.
 
 **`--verify` — act and check the result in one command.** Add `--verify` to any
 `act` and Reticle captures the watched node before the gesture, acts, then polls
