@@ -328,9 +328,10 @@ public enum Render {
         // value AND an accessible label — `<input type=radio value="b"
         // aria-label="Plan B">` is the everyday case — had its label shadowed by
         // the value, so `--label "Plan B"` could not resolve the very control whose
-        // only human-readable name is that label. See the Kotlin twin.
+        // only human-readable name is that label. Measured on a form fixture: every
+        // aria-labelled checkbox and radio was unreachable by `--label`.
         // ...and the placeholder, which for an empty input is the ONLY text on
-        // screen. See the Kotlin twin.
+        // screen: a framework form's empty field has no id, value or accessible name.
         func namesOf(_ node: Node) -> [String] {
             [node.text, node.contentDescription, node.placeholder()].compactMap { $0 }
         }
@@ -372,7 +373,7 @@ public enum Render {
         // Liquid Glass tab bar: `_UITabButton` "Orders" wraps a label "Orders" whose
         // centre sits 14pt lower — inside the home-indicator band, where a tap is
         // swallowed by the system — so `--label Orders` "succeeded" and changed
-        // nothing, while the button's own centre switched the tab. See the Kotlin twin.
+        // nothing, while the button's own centre switched the tab.
         let leaves = matches.filter { node in
             if !node.isInteractive, matches.contains(where: { $0.isInteractive && isAncestor($0, of: node) }) {
                 return false
@@ -386,7 +387,7 @@ public enum Render {
         // tapped. Measured: a div-built dropdown and its `<span>` caption both
         // answered to "Education" and the refusal fired, leaving a coordinate as the
         // only way in — for the exact control this is meant to make reachable.
-        // Two ACTIONABLE matches is still a refusal. See the Kotlin twin.
+        // Two ACTIONABLE matches is still a refusal.
         let actionable = leaves.filter { $0.isInteractive }
         let candidates = actionable.count == 1 ? actionable : leaves
         if candidates.isEmpty { return nil }
@@ -406,7 +407,6 @@ public enum Render {
     /// Do all of these candidates sit on the SAME on-screen target? True when every
     /// candidate's tap point falls inside every other candidate's rect. The
     /// ancestor rule cannot catch this: these are siblings in DIFFERENT subtrees.
-    /// Kept identical to the Kotlin `SelectorResolver.coincident`.
     static func coincident(_ candidates: [Node]) -> Bool {
         let frames = candidates.compactMap { $0.frame }
         guard frames.count == candidates.count else { return false }

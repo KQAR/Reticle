@@ -51,7 +51,7 @@ input.
 | Capture the UI | `WindowManagerGlobal` roots + reflected View properties, merged with the Compose **semantics** tree. | `UIWindow`s + reflected UIKit properties, merged with SwiftUI's **accessibility** elements (`axElement`). |
 | Read embedded web content | Read-only DOM bridge on `android.webkit.WebView`. A **third-party kernel** (X5/TBS, UC) cannot be bridged at all — marked `dom:unsupported-kernel` rather than reported as an empty page. | Same bridge on `WKWebView`; iOS has one web engine, so the kernel case cannot arise. |
 | Synthesize input | `adb shell input` (tap / swipe / drag / type) — public and stable. | CoreSimulator HID on the simulator. On a device, gestures inside the app are synthesized in-process; another process's UI (a system alert, the home screen) goes through the separate `system` channel (`reticle-device`, over CoreDevice HID). |
-| Selector resolution | Semantic tree first, view-tree frames as fallback; `testId` / `resourceId` / `css` / `ref` / `label` / raw point — one order for both platforms. | Same, pinned from both languages by `reticle-protocol/fixtures/selector-resolution.cases.json`. |
+| Selector resolution | Semantic tree first, view-tree frames as fallback; `testId` / `resourceId` / `css` / `ref` / `label` / raw point — one order for both platforms. | Same implementation, pinned by `reticle-protocol/fixtures/selector-resolution.cases.json`. |
 
 Two rules hold on both platforms. The loopback port is derived per-app from the
 bundle id / `applicationId` and computed identically on both ends, so linked apps

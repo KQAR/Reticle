@@ -1,12 +1,8 @@
 import XCTest
 @testable import ReticleProtocol
 
-/// Where a tap can actually land, driven by the SAME language-neutral fixture the
-/// Kotlin suite reads: reticle-protocol/fixtures/tap-reach.cases.json.
-///
-/// The anti-drift device for an aim. A tap refused on one platform and dispatched
-/// into empty space on the other is the worst kind of difference: the flow "works"
-/// on one device and silently does nothing on the other.
+/// Where a tap can actually land, for both platforms:
+/// reticle-protocol/fixtures/tap-reach.cases.json.
 final class TapReachContractTests: XCTestCase {
 
     private struct ExpectedTarget: Decodable {

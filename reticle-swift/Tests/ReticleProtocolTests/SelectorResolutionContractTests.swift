@@ -5,15 +5,8 @@ import XCTest
 // always mean the protocol's target selector.
 private typealias TargetSelector = ReticleProtocol.Selector
 
-/// The action path's selector-resolution table, driven by the SAME
-/// language-neutral fixture the Kotlin suite reads:
+/// The action path's selector-resolution table, for both platforms:
 /// reticle-protocol/fixtures/selector-resolution.cases.json.
-///
-/// This is the anti-drift device for where a tap lands. The Android resolver is
-/// Kotlin (`reticle-helper`'s `SelectorResolver`) and the iOS one is this
-/// package's `SelectorResolution`; before the fixture existed they had drifted in
-/// seven ways, including one that made resolution nondeterministic per process on
-/// this side. Every case here runs against the other implementation too.
 final class SelectorResolutionContractTests: XCTestCase {
 
     private struct Expect: Decodable {
@@ -67,7 +60,7 @@ final class SelectorResolutionContractTests: XCTestCase {
                 outcome = "error:ambiguousLabel"
             } catch is UnsupportedCssSelector {
                 // A construct the matcher does not implement is a REFUSAL, never a
-                // miss — see the Kotlin twin.
+                // miss.
                 outcome = "error:unsupportedCss"
             }
 

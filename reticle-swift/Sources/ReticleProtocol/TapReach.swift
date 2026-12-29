@@ -3,13 +3,14 @@ import Foundation
 /// Where a tap on a node can actually land: the part of its frame that is still
 /// on screen and not cut away by a clipping ancestor.
 ///
-/// Twin of the Kotlin `TapReach`, where the two measurements behind it are
-/// written down — a row laid out below the bottom of the display whose tap was
-/// dispatched at `y=2468` on a 2412px screen, and a row scrolled under a sheet's
-/// sticky header whose full unclipped rect sent the touch to the page behind.
-/// Both reported `settled=1`.
+/// A node's frame is its LAYOUT box, and its centre is only the right aim while the
+/// whole box is visible. Measured twice: a row laid out below the bottom of the
+/// display whose tap was dispatched at `y=2468` on a 2412px screen, and a row
+/// scrolled under a sheet's sticky header whose full unclipped rect sent the touch
+/// to the page behind. Both reported `settled=1`.
 ///
-/// Pinned for both ports by reticle-protocol/fixtures/tap-reach.cases.json.
+/// One implementation, for both platforms, pinned by
+/// reticle-protocol/fixtures/tap-reach.cases.json.
 public enum TapReach {
 
     /// Why a tap cannot reach a target at all.
@@ -55,11 +56,15 @@ public enum TapReach {
         }
     }
 
-    /// Does this node clip what is drawn inside it? Deliberately narrow — see the
-    /// Kotlin twin: a false positive MOVES a tap that was landing correctly.
+    /// Does this node clip what is drawn inside it? Deliberately narrow — a scroll
+    /// container, a DOM element whose `overflow` is not `visible`, a window. An
+    /// ordinary layout container is not assumed to: Android views can draw outside
+    /// their parent (`clipChildren=false`), and a false positive MOVES a tap that
+    /// was landing correctly, which is worse than the miss it prevents.
     private static func clips(_ node: Node, screen: Rect) -> Bool {
         if node.scroll != nil { return true }
-        // A full-screen window and the screen are the same cut — see the Kotlin twin.
+        // A full-screen window and the screen are the same cut, and naming the window
+        // for it sends the caller looking for a container that is not the problem.
         if node.kind == .window {
             guard let frame = node.frame else { return false }
             return frame.width < screen.width || frame.height < screen.height
@@ -70,12 +75,12 @@ public enum TapReach {
         return false
     }
 
-    /// How much of a cut is no cut at all, in device pixels — see the Kotlin twin,
-    /// where the consent button that was called `only partly visible (clipped by
-    /// <its own WebView>)` while its tap went to its exact centre is written down.
-    /// Fractional
-    /// DOM rects plus a rect rebuilt as `x + width - x` are not exact in binary
-    /// floating point, so a containing ancestor came back as a clipper.
+    /// How much of a cut is no cut at all, in device pixels. Fractional DOM rects plus
+    /// a rect rebuilt as `x + width - x` are not exact in binary floating point, so a
+    /// containing ancestor came back as a clipper. Measured on a consent screen: a
+    /// button at `x=473.6170277913412 w=361.8677083333333`, wholly inside its WebView,
+    /// was called `only partly visible (clipped by that WebView)` while its tap went to
+    /// its exact centre. Half a pixel cannot move a tap.
     private static let clipEpsilon = 0.5
 
     /// Does `outer` contain `inner`, up to `clipEpsilon` on each edge?
@@ -103,7 +108,8 @@ public enum TapReach {
         let screen = Rect(
             x: 0, y: 0, width: snapshot.screen.size.width, height: snapshot.screen.size.height
         )
-        // Screen first, and on the RAW frame — see the Kotlin twin.
+        // Screen first, and on the RAW frame: a node laid out past the bottom of the
+        // display is off screen, not "clipped by the window".
         if intersect(frame, screen) == nil {
             return Reach(point: nil, rect: nil, adjusted: true, reason: unreachableOffScreen)
         }

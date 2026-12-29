@@ -63,9 +63,9 @@ panel's visual language — the token spec (colors, type, surface ladder) the
   around every gesture — `--verify` (`ActVerify`), the trace (`ActionTraceWriter`,
   the iOS writer), the Toast Queue watch — all in `ReticleHostAct`, shared with
   iOS. `WaitVerdict`, `DomTapWitness`, `DomRectCheck` and `ActionTraceDiff` have
-  no Kotlin twin, and the helper has no `act` method. Still paired: selector
-  resolution and `TapReach` — only what the in-app agent itself
-  calls has to stay in Kotlin. `reticle-core` keeps what the in-app Android agent
+  no Kotlin twin, and neither have selector resolution (`SelectorResolution`,
+  `CssSelectorMatch`) and `TapReach`; the helper has no `act` method. Still paired:
+  only what the in-app agent itself calls (`SemanticTree`, `CompactObservation`). `reticle-core` keeps what the in-app Android agent
   needs (models, capture-side derivations). Do not add new pure logic to
   `reticle-core` or the helper.
 - `reticle-agent/android` (`:reticle-agent:android`): Android library (AAR).
@@ -98,9 +98,8 @@ panel's visual language — the token spec (colors, type, surface ladder) the
   `:reticle-helper:nativeHelper`) that the Swift host drives. The runtime probe,
   injection (`Injector.kt` + `Jdwp.kt`, a dependency-free JDWP client — payload
   dex into a debuggable app, no AAR/repackage/root) and all device I/O live here.
-  Selector *resolution* does not: it is fixture-pinned across both languages, so it
-  sits in `reticle-core` beside its Swift twin (`SelectorResolution`), and a miss
-  is explained in the host (`SelectorDiagnostics`).
+  Selector resolution does not: it is `ReticleProtocol.SelectorResolution`, in the
+  host, and so is the explanation of a miss (`SelectorDiagnostics`).
 
   The three platform seams (device control, injection,
   input) sit behind a `dev.reticle.cli.platform` SPI; the Android implementation

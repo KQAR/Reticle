@@ -144,16 +144,6 @@ class MalformedSnapshotTest {
         assertTrue(compact.items.any { it.ref == "leaf" })
     }
 
-    @Test
-    fun labelResolutionReturnsOnParentCycle() {
-        val snapshot = parentCycleSnapshot()
-        val resolver = SelectorResolver(snapshot, SemanticTree.build(snapshot))
-        // The window walk for "leaf" enters the x <-> y cycle; the answer must
-        // be bounded (here: the fallback all-nodes scope still finds the label).
-        val resolved = assertNotNull(resolver.resolve(Selector(label = "Target")))
-        assertEquals("leaf", resolved.ref)
-    }
-
     // ---- children cycle --------------------------------------------------
 
     @Test
@@ -170,14 +160,6 @@ class MalformedSnapshotTest {
         val compact = CompactObservation.from(childrenCycleSnapshot())
         assertEquals(1, compact.items.count { it.ref == "leaf" })
         assertEquals(compact.items.size, compact.items.map { it.ref }.distinct().size)
-    }
-
-    @Test
-    fun labelResolutionReturnsOnChildrenCycle() {
-        val snapshot = childrenCycleSnapshot()
-        val resolver = SelectorResolver(snapshot, SemanticTree.build(snapshot))
-        val resolved = assertNotNull(resolver.resolve(Selector(label = "Deep")))
-        assertEquals("leaf", resolved.ref)
     }
 
     // ---- one ref under two parents ----------------------------------------

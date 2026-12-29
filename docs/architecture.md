@@ -908,7 +908,7 @@ reticle act tap --package <pkg> --test-id agreement.plain --region "User Agreeme
 reticle act tap --package <pkg> --test-id agreement.plain --region "Privacy Policy"
 ```
 
-`SelectorResolver` finds the substring's character range in `CharGrid.text` and
+`SelectorResolution` finds the substring's character range in `CharGrid.text` and
 maps it to a screen rect. Verified on-device: each policy phrase resolved to its
 own coordinate and a non-link prefix to its own spot, each firing the correct
 handler. The substring is matched verbatim against the on-screen text, in any
@@ -1064,23 +1064,14 @@ Note this is the *opposite default* from inspection: actions prefer the
 semantic tree (it's the honest input surface, and the only one Compose
 exposes), while `ui node` always returns the richer view-tree node.
 
-**Two implementations, one table, both in the protocol module.** Android resolves
-in `SelectorResolver` (Kotlin, `reticle-core`) and iOS in `SelectorResolution`
-(Swift, `ReticleProtocol`), because the two hosts are different programs. Both are
-pinned by `reticle-protocol/fixtures/selector-resolution.cases.json`, which is the
-authority for every rule above — the file exists because the two had silently
-drifted on all of them.
-
-The Kotlin half used to live in the helper, i.e. a layer above the module the
-fixture describes, and that asymmetry cost more than tidiness: a rule pinned by a
-shared fixture had no obvious home, so the next one could as easily land in the
-host as beside its twin. Its refusals moved with it — `AmbiguousLabelException` and
-`RegionMissException` are `reticle-core` types now rather than `CliError`
-subclasses, which costs nothing (the helper's RPC layer reports any throwable by
-message) and keeps a refusal travelling with the rule that raises it. They stay two
-types because a poll loop must tell them apart: an ambiguity makes an answer
-`unknowable`, while a phrase not yet on screen is an honest negative a `wait`
-should keep waiting on.
+**One implementation, one table.** `SelectorResolution` in `ReticleProtocol` resolves
+for both platforms, and `reticle-protocol/fixtures/selector-resolution.cases.json` is
+the authority for every rule above. The table dates from when Android had its own
+resolver in Kotlin and the two had silently drifted on all of them; that resolver went
+with #326, once the host ran every gesture. The in-app agent never resolves a selector
+for input. Its two refusals, `AmbiguousLabel` and `RegionMiss`, are separate types
+because a poll loop must tell them apart: an ambiguity makes an answer `unknowable`,
+while a phrase not yet on screen is an honest negative a `wait` should keep waiting on.
 
 ## Module layout
 

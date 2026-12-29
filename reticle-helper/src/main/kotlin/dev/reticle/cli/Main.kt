@@ -14,9 +14,8 @@ val RETICLE_VERSION: String = dev.reticle.core.RETICLE_VERSION
  * process boundary. See `reticle-protocol/helper-rpc.md` and the roadmap's
  * "Direction: Swift host + per-platform helpers".
  *
- * The JSONL loop lives in [Helper]; device-driving and rendering logic lives in
- * focused helper command handlers that reuse the `platform/` SPI,
- * [RuntimeClient], and [SelectorResolver]. The user-facing command surface is
+ * The JSONL loop lives in [Helper]; device I/O lives in focused
+ * helper command handlers that reuse the `platform/` SPI and [RuntimeClient]. The user-facing command surface is
  * the Swift host's, not this binary's.
  */
 fun main(rawArgs: Array<String>) {
