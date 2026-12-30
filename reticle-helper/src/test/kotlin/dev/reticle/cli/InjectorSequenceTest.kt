@@ -182,7 +182,8 @@ class InjectorSequenceTest {
         val swipes = device.shellCommands.filter { it.startsWith("input swipe") }
         assertTrue(swipes.isNotEmpty(), "the looper must be nudged; saw ${device.shellCommands}")
         // Override size 720x1600 → centre 360,800, dragged 80px up.
-        assertEquals("input swipe 360 800 360 720 300", swipes.first())
+        // Backgrounded: `input` waits for the thread the breakpoint suspends, up to 30s.
+        assertEquals("input swipe 360 800 360 720 300 >/dev/null 2>&1 </dev/null &", swipes.first())
         assertTrue(
             device.shellCommands.none { it.startsWith("input tap") },
             "a tap could activate real UI; the nudge must never be one"

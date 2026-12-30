@@ -176,10 +176,15 @@ object Injector : AppInjector {
                     // With the screen off, or the app in the background, no touch reaches
                     // the app, and an idle one then never runs the breakpoint. `dumpsys activity`
                     // posts a read-only dump message to the app's main looper whatever
-                    // the display state. Backgrounded because it waits for the very
-                    // thread the breakpoint is about to suspend.
-                    adb.shell("dumpsys activity $packageName >/dev/null 2>&1 </dev/null &")
-                    adb.shell("input swipe $cx $cy $cx ${cy - 80} 300")
+                    // the display state.
+                    //
+                    // Both are backgrounded because each waits for the very thread the
+                    // breakpoint suspends: `input` returns only once the app has handled
+                    // the touch, or after 30s, and the app stayed suspended (and ANRed)
+                    // for all of it.
+                    val detached = ">/dev/null 2>&1 </dev/null &"
+                    adb.shell("dumpsys activity $packageName $detached")
+                    adb.shell("input swipe $cx $cy $cx ${cy - 80} 300 $detached")
                 }
                 return AppInjector.InjectResult(pid, reported)
             }
