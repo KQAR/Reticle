@@ -1,6 +1,12 @@
 # Changelog
 
-## Unreleased
+## 0.27.1 - 2026-12-30
+
+Three fixes to `reticle app inject` on Android.
+
+Checked by unit tests and by injecting into the sample app on an Android 16 emulator
+(with the JVM build of the helper, not the native one that ships). Not run on a
+physical phone.
 
 - **`app inject` no longer hangs on a debug channel that never answers.** The JDWP
   handshake had no read timeout, so one that connected and then stayed silent blocked
